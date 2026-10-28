@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.firebase/
+firebase.production.local.json
+.cache/
+*-debug.log
+*.tsbuildinfo
+playwright-report/
+test-results/
+.DS_Store
+
+# Local implementation history and detailed audit evidence
+/PLAN.md
+/PERSONAL_PROGRESS_CODEX_PLAN.md
+/docs/SECURITY_REVIEW.json

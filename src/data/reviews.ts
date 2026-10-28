@@ -1,0 +1,48 @@
+import { getDocFromServer, serverTimestamp } from 'firebase/firestore';
+import { z } from 'zod';
+import { ConflictError, Repository, runTransaction } from './repository';
+import { period } from '@/domain/dates';
+import type { EventMetrics } from '@/domain/metrics';
+import type { Review } from '@/domain/types';
+export const reviewSchema = z.object({
+  achievements: z.string().max(20000, 'Use 20,000 characters or fewer.'),
+  blockers: z.string().max(20000, 'Use 20,000 characters or fewer.'),
+  notes: z.string().max(20000, 'Use 20,000 characters or fewer.'),
+  nextFocus: z.string().max(20000, 'Use 20,000 characters or fewer.'),
+});
+export type ReviewText = z.infer<typeof reviewSchema>;
+export async function saveReview(
+  repo: Repository,
+  type: Review['type'],
+  date: string,
+  text: ReviewText,
+  summary: EventMetrics,
+  baseline: Review | null,
+) {
+  const range = period(type, date);
+  const fields = reviewSchema.parse(text);
+  const ref = repo.ref('reviews', range.id);
+  await runTransaction(repo.db, async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists() ? (snap.data() as Review) : null;
+    if (
+      (current && (!baseline || !current.updatedAt.isEqual(baseline.updatedAt))) ||
+      (!current && baseline)
+    )
+      throw new ConflictError();
+    tx.set(
+      ref,
+      {
+        id: range.id,
+        type,
+        periodKey: range.periodKey,
+        ...fields,
+        summarySnapshot: { ...summary },
+        createdAt: current?.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  });
+  return (await getDocFromServer(ref)).data() as Review;
+}

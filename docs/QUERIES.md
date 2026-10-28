@@ -1,0 +1,19 @@
+# Firestore query and index inventory
+
+All paths are relative to `users/{uid}`. Queries start only after Auth restoration and the frontend Owner check; Security Rules independently require the authenticated UID, path UID and configured Owner UID to match.
+
+| Consumer                                                  | Actual query                                                                                | Filtering / ordering                                                                                                                                   | Index                                              |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Workspace (`src/data/workspace-context.tsx`)              | One `onSnapshot(collection(...))` each for `epics`, `stories`, `tasks`                      | Client-side ancestor visibility, Epic/Story selection and grouping; global Task order by `sortOrder`, then fixed lexical `id`                          | Collection reads; no composite index               |
+| Dashboard / Review (`src/data/use-activity.ts`)           | `occurredAt >= start`, `occurredAt < end`, `orderBy(occurredAt, 'desc')` on `activity_logs` | UTC timestamps calculated from JST calendar periods; Dashboard shows 7/30/90 days and reveals more rows in memory; Review groups recorded associations | Default single-field descending `occurredAt` index |
+| Saved Review (`src/data/use-review.ts`)                   | `onSnapshot(doc(reviews, fixedPeriodId))`                                                   | Daily `daily_YYYY-MM-DD`; weekly `weekly_YYYY-Www` with ISO week-year                                                                                  | Direct document read                               |
+| Mutations (`src/data/repository.ts`, `task-mutations.ts`) | Transactional document reads for entity, ancestors, event ID and affected neighbors         | Full Timestamp baseline checks; fixed event reference per request                                                                                      | Direct document reads                              |
+| Save Review (`src/data/reviews.ts`)                       | Transactional fixed-document read and merge upsert, then server read-back                   | Preserve createdAt; reject stale text updates                                                                                                          | Direct document reads                              |
+
+`firestore.indexes.json` intentionally contains no composite indexes or field overrides. No collection-group queries or additional equality/order combinations are issued. Relationships are selected from the central workspace snapshot, so no additional `storyId`/`epicId` compound query is hidden in a card component.
+
+The MVP loads current workspace collections into memory. This is appropriate for the specified small private workspace; it does not claim large-account pagination or unlimited history performance. Activity History fetches the chosen bounded date range, while Review can retrieve an older chosen day/week.
+
+## Real-project verification still required
+
+Firestore Emulator does not enforce composite indexes. After project configuration and explicit cloud authorization, check the deployed single-field index settings and execute each query above using the actual owner. Confirm first load, live updates, range boundaries, reload and transaction conflicts. Record any actual required index in `firestore.indexes.json` and wait until it is ready before rerunning.

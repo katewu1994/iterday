@@ -1,0 +1,89 @@
+import { mkdir } from 'node:fs/promises';
+import { test, expect } from '@playwright/test';
+import { client, read, resetData } from '../integration/helpers';
+import { moveTask } from '../../src/data/task-mutations';
+import { todayKey, shiftDate } from '../../src/domain/dates';
+import type { Task } from '../../src/domain/types';
+test('all pages fit the viewport in light and dark appearance without runtime errors', async ({
+  page,
+}, info) => {
+  await resetData();
+  const c = await client();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    const epic = await c.repo.createEpic(
+      {
+        title: 'Build a thoughtful daily practice',
+        description: 'Make room for learning, one manageable step at a time.',
+      },
+      1024,
+    );
+    const story = await c.repo.createStory({
+      title: 'Read, reflect, and put it into practice',
+      epicId: epic,
+      status: 'active',
+    });
+    const titles = [
+      'Read a chapter and take one useful note',
+      'Write a short reflection · 毎日少しずつ',
+      'Try the idea in a small project',
+    ];
+    for (const [i, title] of titles.entries()) {
+      const id = await c.repo.createTask(
+        {
+          title,
+          storyId: story,
+          priority: i === 0 ? 'high' : 'medium',
+          dueDate: shiftDate(todayKey(), i - 1),
+        },
+        (i + 1) * 1024,
+      );
+      if (i)
+        await moveTask(c.repo, await read<Task>(c.db, 'tasks', id), i === 1 ? 'doing' : 'done', []);
+    }
+    await mkdir('.cache/screenshots', { recursive: true });
+    await page.goto('/login');
+    await expect(page.getByRole('button', { name: 'Continue as local owner' })).toBeVisible();
+    await page.screenshot({
+      path: `.cache/screenshots/${info.project.name}-login.png`,
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: 'Continue as local owner' }).click();
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    for (const route of ['dashboard', 'board', 'projects', 'reviews/daily', 'reviews/weekly']) {
+      await page.goto(`/${route}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      if (route.startsWith('reviews'))
+        await expect(page.getByRole('button', { name: 'Save review', exact: true })).toBeEnabled();
+      else if (route === 'dashboard')
+        await expect(
+          page.locator('.kpi').filter({ hasText: 'Completion events this week' }).locator('strong'),
+        ).toHaveText('1');
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true);
+      await page.screenshot({
+        path: `.cache/screenshots/${info.project.name}-${route.replace('/', '-')}.png`,
+        fullPage: true,
+      });
+    }
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.goto('/board');
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+    await page.screenshot({
+      path: `.cache/screenshots/${info.project.name}-board-dark.png`,
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: 'New Task', exact: true }).click();
+    await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await c.close();
+  }
+});

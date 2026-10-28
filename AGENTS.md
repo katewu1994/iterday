@@ -1,0 +1,45 @@
+# Iterday — Project Instructions
+
+## Architecture and scope
+
+- Read `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_DESIGN.md`, and the relevant source/tests before changing behavior.
+- Keep one React + TypeScript strict + Vite application at the repository root. The package is `iterday-web`; the product is Iterday and the UI logo is `iterday.`.
+- Use React Router, Tailwind CSS/shadcn components, React Hook Form/Zod, dnd-kit, and Firebase's modular Web SDK. Keep data access in Repository/Service modules and authentication in one provider.
+- Publish the static SPA with classic Firebase Hosting. Do not introduce SSR, an independent backend, Cloud Functions, App Hosting, AI, Milestones, or collaboration features without an explicit scope change.
+- Maintain the Epic → Story → Task hierarchy, Google sign-in, Owner control, CRUD, archive/restore, Kanban, Dashboard, Activity History and Daily/Weekly Reviews.
+- Follow the Focus UI baseline: comfortable density, restrained colors, English labels, multilingual content, keyboard/mobile support, and truthful empty/loading/error states. Do not add decorative slogans or production sample data.
+
+## Data contracts
+
+- Store business data only in the five sibling collections under `users/{uid}`: `epics`, `stories`, `tasks`, `activity_logs`, and `reviews`. Stories reference `epicId`; Tasks reference `storyId`. Do not add fields or collections without reviewing the model change.
+- Preserve the types and enums in `src/domain/types.ts`. Task status is `todo`, `doing`, or `done`. Dates use `YYYY-MM-DD`; events use `serverTimestamp()`.
+- Compute calendar statistics in `Asia/Tokyo`, with Monday-start, half-open periods and ISO week-years.
+- Mutations depending on existing state use `runTransaction()`. Read and validate the entity, ancestors and operation baseline; atomically write status, completion time, required ordering and the matching Activity Log.
+- Transaction callbacks may retry: keep side effects outside them, reuse a stable event reference per request, and verify prior submission. Stale/offline/failed operations preserve input and report failure; do not fall back to unchecked batch writes.
+- Entering Done sets `completedAt`; leaving Done clears it. Pure ordering changes do not generate state events. Count historical completion/reopen events from logs, not current task state.
+- Archive only the selected object. Active views and parent selectors share ancestor visibility; history remains visible. Restore ancestors first. Story restoration requires an explicit target status and its existing status-change event; Task restoration preserves status, completion time and ordering.
+- Task ordering belongs to the Owner's global status column. Filtering is a projection; never renumber only a filtered subset. Sort by `sortOrder`, then stable lexical `id`, with conflict checks and bounded atomic rebalancing.
+- Current task completion ratios use visible tasks. Completion-event metrics count every transition into Done. Active Stories counts active Stories with a valid Epic reference, independently of Epic archive status.
+- Reviews use fixed period IDs and merge upserts; handwritten content remains separate from live statistics. Preserve `createdAt` and reject stale edits.
+- Keep `firestore.indexes.json` consistent with `docs/QUERIES.md`. Emulator success does not validate production composite indexes.
+
+## Security and verification
+
+- Rules must require authentication, equality between authenticated UID and path UID, and equality with the single configured Owner UID. Email and frontend checks never replace Rules.
+- Missing Owner/production configuration fails closed. Never loosen Rules to allow all users or all signed-in users.
+- Only Google sign-in, sign-out and session restoration are in scope. Non-Owners see Access denied and can sign out.
+- Use both Auth and Firestore Emulators with explicit demo projects and test identities. Emulator connection failure must not switch to production.
+- Validate Rules using actual client SDK requests for Owner, anonymous, wrong UID, cross-UID paths, unknown collections, nested paths and malformed writes. Do not use Admin SDK to bypass the permissions being tested.
+- Preserve tests for atomic events, retry deduplication, competing clients, Done/reopen timestamps, archived ancestry, restoration, global ordering, invalid dates and failure feedback.
+- Run relevant lint, typecheck, unit, build and Emulator checks. Report actual results and unverified limits. Real OAuth, mobile compatibility, production queries and concurrency require separate verification.
+- Protect existing local files and Emulator data. Keep personal environment values, Owner-specific Rules, credentials, build output, detailed audit evidence and implementation history out of Git.
+- Do not invent project IDs, Owner UIDs or credentials. Cloud resource creation, configuration and deployment require explicit authorization; local preparation is not deployment.
+- Firebase-specific skills, when used, should come from the official `firebase/agent-skills` project. Their generic examples do not override these data, security or product contracts.
+
+## Git and documentation
+
+- Do not create commits, push branches or open pull requests without an explicit user request.
+- Before every commit, inspect the complete staged diff and confirm that all changes belong to the task.
+- Scan staged content for API keys, tokens, passwords, private keys, personal information and machine-specific absolute paths. If potentially sensitive content is found, stop before committing and notify the user; do not silently redact or commit it.
+- Use concise English commit messages. After a push, report the branch, commit identifier and PR URL when applicable.
+- Keep public documentation focused on project behavior, setup and technical contracts. Local implementation plans and detailed security reports remain ignored; do not add links that require those private files.

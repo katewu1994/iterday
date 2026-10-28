@@ -1,0 +1,375 @@
+import { useState } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  TouchSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  useDroppable,
+  type CollisionDetection,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { CalendarDays, Circle, Plus, SlidersHorizontal } from 'lucide-react';
+import { useWorkspace } from '@/data/workspace-context';
+import { moveTask } from '@/data/task-mutations';
+import { Button } from '@/components/ui/button';
+import { PriorityIcon } from '@/components/priority-icon';
+import { EmptyState, ErrorMessage } from '@/components/feedback';
+import { visibleStories, visibleTasks, taskParents } from '@/domain/selectors';
+import { statusLabels, taskStatuses, type Task, type TaskStatus } from '@/domain/types';
+import { errorMessage } from '@/domain/validation';
+import { displayDate } from '@/domain/dates';
+import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
+import { Link } from 'react-router-dom';
+import type { Placement } from '@/domain/ordering';
+
+interface CardProps {
+  task: Task;
+  busy: boolean;
+  edit: () => void;
+}
+function TaskCard({ task, busy, edit }: CardProps) {
+  const { data } = useWorkspace();
+  const { story, epic } = taskParents(task, data);
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, disabled: busy });
+  return (
+    <article
+      ref={(node) => {
+        setNodeRef(node);
+        setActivatorNodeRef(node);
+      }}
+      {...attributes}
+      role="article"
+      tabIndex={busy ? -1 : 0}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.45 : 1,
+      }}
+      className={`task-card ${task.status === 'done' ? 'completed-card' : ''}`}
+      aria-label={task.title}
+      data-dragging={isDragging}
+      onPointerDown={(event) => {
+        // Touch uses the delayed sensor so a normal swipe can still scroll the board.
+        if (event.pointerType !== 'touch') listeners?.onPointerDown?.(event);
+      }}
+      onTouchStart={(event) => {
+        listeners?.onTouchStart?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget) listeners?.onKeyDown?.(event);
+      }}
+    >
+      <div className="task-card-top">
+        <span className="task-context" title={`${epic?.title} / ${story?.title}`}>
+          {epic?.title}
+        </span>
+        <PriorityIcon priority={task.priority} />
+      </div>
+      <button className="card-title" onClick={edit}>
+        {task.title}
+      </button>
+      <p className="task-story">{story?.title}</p>
+      {task.dueDate && (
+        <div className="task-meta">
+          <span className="due-date">
+            <CalendarDays size={12} />
+            {displayDate(task.dueDate, 'MM-dd')}
+          </span>
+        </div>
+      )}
+    </article>
+  );
+}
+function Column({
+  status,
+  tasks,
+  busy,
+  selected,
+  edit,
+  add,
+}: {
+  status: TaskStatus;
+  tasks: Task[];
+  busy: boolean;
+  selected: boolean;
+  edit: (task: Task) => void;
+  add: () => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `column:${status}`, disabled: busy });
+  return (
+    <section
+      ref={setNodeRef}
+      aria-label={`${statusLabels[status]} column`}
+      data-status={status}
+      className={`kanban-column ${selected ? 'mobile-selected' : ''} ${isOver ? 'drop-over' : ''}`}
+    >
+      <header className="column-header">
+        <div className="row">
+          <Circle size={13} className="status-dot" />
+          <h2>{statusLabels[status]}</h2>
+          <span className="column-count">{tasks.length}</span>
+        </div>
+        {status === 'todo' && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Add Task to To Do"
+            disabled={busy}
+            onClick={add}
+          >
+            <Plus />
+          </Button>
+        )}
+      </header>
+      <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+        <div className="column-tasks">
+          {tasks.map((task) => (
+            <TaskCard key={task.id} task={task} busy={busy} edit={() => edit(task)} />
+          ))}
+          {!tasks.length && (
+            <p className="column-empty">
+              {status === 'todo'
+                ? 'No tasks in To Do.'
+                : status === 'doing'
+                  ? 'No tasks in Doing.'
+                  : 'No completed tasks.'}
+            </p>
+          )}
+        </div>
+      </SortableContext>
+    </section>
+  );
+}
+function StatusTab({
+  status,
+  count,
+  selected,
+  busy,
+  select,
+}: {
+  status: TaskStatus;
+  count: number;
+  selected: boolean;
+  busy: boolean;
+  select: () => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `tab:${status}`, disabled: busy });
+  return (
+    <button
+      ref={setNodeRef}
+      role="tab"
+      aria-selected={selected}
+      data-status={status}
+      className={isOver ? 'drop-over' : undefined}
+      onClick={select}
+    >
+      {statusLabels[status]} <span>{count}</span>
+    </button>
+  );
+}
+const visibleCollisions: CollisionDetection = (args) =>
+  closestCorners({
+    ...args,
+    droppableContainers: args.droppableContainers.filter(({ id }) => {
+      const rect = args.droppableRects.get(id);
+      return rect && rect.width > 0 && rect.height > 0;
+    }),
+  });
+export default function BoardPage() {
+  const { data, repo } = useWorkspace();
+  const [epicId, setEpicId] = useState('');
+  const [storyId, setStoryId] = useState('');
+  const [tab, setTab] = useState<TaskStatus>('todo');
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const all = visibleTasks(data);
+  const stories = visibleStories(data);
+  const filtered = all.filter(
+    (t) =>
+      (!storyId || t.storyId === storyId) &&
+      (!epicId || data.stories.find((s) => s.id === t.storyId)?.epicId === epicId),
+  );
+  async function move(task: Task, status: TaskStatus, placement?: Placement) {
+    setBusy(true);
+    setError(null);
+    setNotice('');
+    try {
+      await moveTask(
+        repo,
+        task,
+        status,
+        all.filter((t) => t.status === status),
+        placement,
+      );
+      setNotice(task.status === status ? 'Task order saved.' : `Moved to ${statusLabels[status]}.`);
+      setTab(status);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function onDragEnd(event: DragEndEvent) {
+    if (!event.over || event.active.id === event.over.id || busy) return;
+    const task = all.find((t) => t.id === event.active.id);
+    if (!task) return;
+    const overId = String(event.over.id);
+    if (overId.startsWith('tab:')) {
+      const status = overId.slice(4) as TaskStatus;
+      if (task.status !== status) void move(task, status);
+      return;
+    }
+    if (overId.startsWith('column:')) {
+      const status = overId.slice(7) as TaskStatus;
+      if (task.status === status) {
+        const last = all.filter((t) => t.status === status && t.id !== task.id).at(-1);
+        if (last) void move(task, status, { anchorId: last.id, side: 'after' });
+      } else void move(task, status);
+      return;
+    }
+    const over = all.find((t) => t.id === overId);
+    if (!over) return;
+    const side =
+      task.status === over.status && all.indexOf(task) < all.indexOf(over) ? 'after' : 'before';
+    void move(task, over.status, { anchorId: over.id, side });
+  }
+  const add = () =>
+    setEditor({
+      kind: 'task',
+      parentId:
+        storyId ||
+        (stories.filter((s) => !epicId || s.epicId === epicId).length === 1
+          ? stories.filter((s) => !epicId || s.epicId === epicId)[0].id
+          : undefined),
+    });
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <h1>Board</h1>
+        </div>
+        <Button disabled={!stories.length || busy} onClick={add}>
+          <Plus />
+          New Task
+        </Button>
+      </header>
+      {!stories.length ? (
+        <div className="panel">
+          <EmptyState
+            title="No Stories available"
+            action={
+              <Button asChild>
+                <Link to="/projects">Go to Projects</Link>
+              </Button>
+            }
+          >
+            Create an Epic and a Story in Projects, then add your first task.
+          </EmptyState>
+        </div>
+      ) : (
+        <>
+          <div className="board-toolbar">
+            <div className="filter-row">
+              <SlidersHorizontal size={15} className="muted" />
+              <select
+                aria-label="Filter by Epic"
+                className="filter-select"
+                value={epicId}
+                onChange={(e) => {
+                  setEpicId(e.target.value);
+                  setStoryId('');
+                }}
+              >
+                <option value="">All Epics</option>
+                {data.epics
+                  .filter((e) => e.status === 'active')
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.title}
+                    </option>
+                  ))}
+              </select>
+              <select
+                aria-label="Filter by Story"
+                className="filter-select"
+                value={storyId}
+                onChange={(e) => setStoryId(e.target.value)}
+              >
+                <option value="">All Stories</option>
+                {stories
+                  .filter((s) => !epicId || s.epicId === epicId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <span className="muted">{filtered.length} tasks</span>
+          </div>
+          {error && <ErrorMessage>{error}</ErrorMessage>}
+          <p className="board-notice muted" role="status">
+            {busy ? 'Saving your change…' : notice}
+          </p>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={visibleCollisions}
+            onDragEnd={onDragEnd}
+          >
+            <div className="board-tabs" role="tablist" aria-label="Task columns">
+              {taskStatuses.map((status) => (
+                <StatusTab
+                  key={status}
+                  status={status}
+                  count={filtered.filter((t) => t.status === status).length}
+                  selected={tab === status}
+                  busy={busy}
+                  select={() => setTab(status)}
+                />
+              ))}
+            </div>
+            <div className="kanban">
+              {taskStatuses.map((status) => (
+                <Column
+                  key={status}
+                  status={status}
+                  tasks={filtered.filter((t) => t.status === status)}
+                  busy={busy}
+                  selected={tab === status}
+                  add={add}
+                  edit={(task) => setEditor({ kind: 'task', entity: task })}
+                />
+              ))}
+            </div>
+          </DndContext>
+        </>
+      )}
+      {editor && <EntityEditor target={editor} onClose={() => setEditor(null)} />}
+    </>
+  );
+}
