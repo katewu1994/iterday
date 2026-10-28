@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
   KeyboardSensor,
   TouchSensor,
@@ -10,6 +12,7 @@ import {
   useDroppable,
   type CollisionDetection,
   type DragEndEvent,
+  type KeyboardCoordinateGetter,
 } from '@dnd-kit/core';
 import {
   SortableContext,
@@ -23,9 +26,10 @@ import { useWorkspace } from '@/data/workspace-context';
 import { moveTask } from '@/data/task-mutations';
 import { Button } from '@/components/ui/button';
 import { PriorityIcon } from '@/components/priority-icon';
+import { EpicTag } from '@/components/epic-tag';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
 import { visibleStories, visibleTasks, taskParents } from '@/domain/selectors';
-import { statusLabels, taskStatuses, type Task, type TaskStatus } from '@/domain/types';
+import { statusLabels, taskStatuses, type Epic, type Task, type TaskStatus } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { displayDate } from '@/domain/dates';
 import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
@@ -36,10 +40,9 @@ interface CardProps {
   task: Task;
   busy: boolean;
   edit: () => void;
+  editEpic: (epic: Epic) => void;
 }
-function TaskCard({ task, busy, edit }: CardProps) {
-  const { data } = useWorkspace();
-  const { story, epic } = taskParents(task, data);
+function TaskCard({ task, busy, edit, editEpic }: CardProps) {
   const {
     attributes,
     listeners,
@@ -48,7 +51,7 @@ function TaskCard({ task, busy, edit }: CardProps) {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, disabled: busy });
+  } = useSortable({ id: task.id, disabled: busy, data: { status: task.status } });
   return (
     <article
       ref={(node) => {
@@ -77,25 +80,38 @@ function TaskCard({ task, busy, edit }: CardProps) {
         if (event.target === event.currentTarget) listeners?.onKeyDown?.(event);
       }}
     >
+      <TaskCardContent task={task} busy={busy} edit={edit} editEpic={editEpic} />
+    </article>
+  );
+}
+function TaskCardContent({ task, busy, edit, editEpic }: CardProps) {
+  const { data } = useWorkspace();
+  const { story, epic } = taskParents(task, data);
+  return (
+    <>
       <div className="task-card-top">
-        <span className="task-context" title={`${epic?.title} / ${story?.title}`}>
-          {epic?.title}
+        <span className="task-context" title={story?.title}>
+          {story?.title}
         </span>
-        <PriorityIcon priority={task.priority} />
+        <div className="task-card-details">
+          {task.dueDate && (
+            <span className="due-date" title={`Due ${task.dueDate}`}>
+              <CalendarDays size={12} />
+              {displayDate(task.dueDate, 'MM/dd')}
+            </span>
+          )}
+          <PriorityIcon priority={task.priority} />
+        </div>
       </div>
       <button className="card-title" onClick={edit}>
         {task.title}
       </button>
-      <p className="task-story">{story?.title}</p>
-      {task.dueDate && (
-        <div className="task-meta">
-          <span className="due-date">
-            <CalendarDays size={12} />
-            {displayDate(task.dueDate, 'MM-dd')}
-          </span>
+      {epic && (
+        <div className="task-tags" role="group" aria-label="Tags">
+          <EpicTag epic={epic} onEdit={busy ? undefined : () => editEpic(epic)} />
         </div>
       )}
-    </article>
+    </>
   );
 }
 function Column({
@@ -104,6 +120,7 @@ function Column({
   busy,
   selected,
   edit,
+  editEpic,
   add,
 }: {
   status: TaskStatus;
@@ -111,6 +128,7 @@ function Column({
   busy: boolean;
   selected: boolean;
   edit: (task: Task) => void;
+  editEpic: (epic: Epic) => void;
   add: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `column:${status}`, disabled: busy });
@@ -142,7 +160,13 @@ function Column({
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
         <div className="column-tasks">
           {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} busy={busy} edit={() => edit(task)} />
+            <TaskCard
+              key={task.id}
+              task={task}
+              busy={busy}
+              edit={() => edit(task)}
+              editEpic={editEpic}
+            />
           ))}
           {!tasks.length && (
             <p className="column-empty">
@@ -190,9 +214,24 @@ const visibleCollisions: CollisionDetection = (args) =>
     ...args,
     droppableContainers: args.droppableContainers.filter(({ id }) => {
       const rect = args.droppableRects.get(id);
-      return rect && rect.width > 0 && rect.height > 0;
+      const currentKeyboardColumn =
+        !args.pointerCoordinates && id === `column:${args.active.data.current?.status}`;
+      return rect && rect.width > 0 && rect.height > 0 && !currentKeyboardColumn;
     }),
   });
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const droppableRects = new Map(args.context.droppableRects);
+  // A short scrollable column can be closer than its cards. Keyboard sorting
+  // should target a neighbouring card, not the container the task is already in.
+  droppableRects.delete(`column:${args.context.active?.data.current?.status}`);
+  for (const [id, rect] of droppableRects) {
+    if (!rect.width || !rect.height) droppableRects.delete(id);
+  }
+  return sortableKeyboardCoordinates(event, {
+    ...args,
+    context: { ...args.context, droppableRects },
+  });
+};
 export default function BoardPage() {
   const { data, repo } = useWorkspace();
   const [epicId, setEpicId] = useState('');
@@ -202,10 +241,11 @@ export default function BoardPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [draggingTask, setDraggingTask] = useState<Task | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
   const all = visibleTasks(data);
   const stories = visibleStories(data);
@@ -235,6 +275,7 @@ export default function BoardPage() {
     }
   }
   function onDragEnd(event: DragEndEvent) {
+    setDraggingTask(null);
     if (!event.over || event.active.id === event.over.id || busy) return;
     const task = all.find((t) => t.id === event.active.id);
     if (!task) return;
@@ -268,7 +309,7 @@ export default function BoardPage() {
           : undefined),
     });
   return (
-    <>
+    <div className="board-page">
       <header className="page-header">
         <div>
           <h1>Board</h1>
@@ -339,6 +380,10 @@ export default function BoardPage() {
           <DndContext
             sensors={sensors}
             collisionDetection={visibleCollisions}
+            onDragStart={({ active }) =>
+              setDraggingTask(all.find((task) => task.id === active.id) ?? null)
+            }
+            onDragCancel={() => setDraggingTask(null)}
             onDragEnd={onDragEnd}
           >
             <div className="board-tabs" role="tablist" aria-label="Task columns">
@@ -363,13 +408,34 @@ export default function BoardPage() {
                   selected={tab === status}
                   add={add}
                   edit={(task) => setEditor({ kind: 'task', entity: task })}
+                  editEpic={(epic) => setEditor({ kind: 'epic', entity: epic })}
                 />
               ))}
             </div>
+            {createPortal(
+              <DragOverlay dropAnimation={null}>
+                {draggingTask && (
+                  <div
+                    className={`task-card task-card-preview ${draggingTask.status === 'done' ? 'completed-card' : ''}`}
+                    data-status={draggingTask.status}
+                    aria-hidden="true"
+                    inert
+                  >
+                    <TaskCardContent
+                      task={draggingTask}
+                      busy={false}
+                      edit={() => setEditor({ kind: 'task', entity: draggingTask })}
+                      editEpic={(epic) => setEditor({ kind: 'epic', entity: epic })}
+                    />
+                  </div>
+                )}
+              </DragOverlay>,
+              document.body,
+            )}
           </DndContext>
         </>
       )}
       {editor && <EntityEditor target={editor} onClose={() => setEditor(null)} />}
-    </>
+    </div>
   );
 }

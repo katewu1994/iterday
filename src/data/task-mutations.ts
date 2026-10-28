@@ -89,6 +89,7 @@ async function mutateTask(
         throw new Error('The neighboring tasks changed. Refresh and retry the move.');
       await repo.taskParents(tx, latest.storyId);
     }
+    if (fields && fields.storyId !== current.storyId) repo.touchParents(tx, [oldParents, parents]);
     for (const update of plan.updates) {
       const isMoving = update.task.id === baseline.id;
       tx.update(repo.ref('tasks', update.task.id), {

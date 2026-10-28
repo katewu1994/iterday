@@ -12,17 +12,16 @@ import { EMULATORS, runtimeConfig } from './config';
 
 function initialize() {
   try {
-    const config = runtimeConfig(import.meta.env, import.meta.env.MODE);
-    const app = initializeApp(config.firebase);
+    const config = runtimeConfig(import.meta.env, import.meta.env.MODE, window.location.hostname);
+    const app = initializeApp(config.firebase, config.emulator ? 'iterday-local' : undefined);
     const auth = initializeAuth(app, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
       ...(config.redirect ? { popupRedirectResolver: browserPopupRedirectResolver } : {}),
     });
-    const db = getFirestore(app);
-    if (config.emulator) {
+    if (config.emulator)
       connectAuthEmulator(auth, `http://127.0.0.1:${EMULATORS.auth}`, { disableWarnings: true });
-      connectFirestoreEmulator(db, '127.0.0.1', EMULATORS.firestore);
-    }
+    const db = getFirestore(app);
+    if (config.emulator) connectFirestoreEmulator(db, '127.0.0.1', EMULATORS.firestore);
     return { client: { app, auth, db, config }, error: null };
   } catch (error) {
     return {

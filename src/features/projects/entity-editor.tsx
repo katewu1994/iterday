@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Check, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Dialog } from '@/components/ui/dialog';
@@ -7,10 +8,14 @@ import { Input, Textarea } from '@/components/ui/input';
 import { ErrorMessage } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
 import { saveTask } from '@/data/task-mutations';
+import type { DeletionTarget } from '@/data/entity-deletion';
+import { DeleteDialog } from './delete-dialog';
 import { editorSchema, errorMessage, type EditorValues } from '@/domain/validation';
 import { visibleStories, visibleTasks } from '@/domain/selectors';
 import {
   storyStatuses,
+  epicTagColors,
+  epicTagColorLabels,
   taskStatuses,
   statusLabels,
   type AnyEntity,
@@ -30,6 +35,7 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
   const [baseline] = useState(target.entity);
   const [operation] = useState(() => repo.newId());
   const [error, setError] = useState<string | null>(null);
+  const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
   const { kind } = target;
   const {
     register,
@@ -53,6 +59,8 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
       taskStatus: baseline && kind === 'task' ? (baseline as Task).status : 'todo',
       priority: baseline && 'priority' in baseline ? baseline.priority : 'medium',
       dueDate: baseline && 'dueDate' in baseline ? (baseline.dueDate ?? '') : '',
+      tagColor:
+        baseline && kind === 'epic' ? ((baseline as Epic).tagColor ?? 'neutral') : 'neutral',
     },
   });
   const parents =
@@ -107,6 +115,9 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
     }
   });
   const name = kind[0].toUpperCase() + kind.slice(1);
+  if (deletion) {
+    return <DeleteDialog target={deletion} onClose={() => setDeletion(null)} onDeleted={onClose} />;
+  }
   return (
     <Dialog
       open
@@ -131,6 +142,25 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
             </p>
           )}
         </div>
+        {kind === 'epic' && (
+          <fieldset className="field tag-color-field" disabled={isSubmitting}>
+            <legend>Tag color</legend>
+            <div className="tag-color-options">
+              {epicTagColors.map((color) => (
+                <label className="tag-color-option" key={color}>
+                  <input type="radio" value={color} {...register('tagColor')} />
+                  <span className="epic-tag tag-color-swatch" data-color={color}>
+                    <span className="tag-color-dot" aria-hidden="true" />
+                    <span>{epicTagColorLabels[color]}</span>
+                    <Check size={13} className="tag-color-check" aria-hidden="true" />
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="field-hint">Used for this Epic on all task cards.</p>
+            {errors.tagColor && <p className="field-error">{errors.tagColor.message}</p>}
+          </fieldset>
+        )}
         {kind !== 'epic' && (
           <div className="field">
             <label htmlFor="entity-parent">{kind === 'story' ? 'Epic' : 'Story'}</label>
@@ -198,13 +228,27 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
           </div>
         )}
         {error && <ErrorMessage>{error}</ErrorMessage>}
-        <div className="form-actions">
-          <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Saving…' : baseline ? 'Save changes' : `Create ${name}`}
-          </Button>
+        <div className="form-actions editor-actions">
+          {baseline && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="editor-delete"
+              disabled={isSubmitting}
+              onClick={() => setDeletion({ kind, entity: baseline })}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete
+            </Button>
+          )}
+          <div className="editor-save-actions">
+            <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving…' : baseline ? 'Save changes' : `Create ${name}`}
+            </Button>
+          </div>
         </div>
       </form>
     </Dialog>

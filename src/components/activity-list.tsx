@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, CircleCheck, Plus, RotateCcw, Circle } from 'lucide-react';
+import { Archive, ArrowRight, CircleCheck, Plus, RotateCcw, Circle, Trash2 } from 'lucide-react';
 import type { ActivityLog } from '@/domain/types';
 import { statusLabels } from '@/domain/types';
 import { formatEventTime } from '@/domain/dates';
@@ -9,6 +9,7 @@ export function ActivityList({ logs }: { logs: ActivityLog[] }) {
       {logs.map((log) => {
         const isDone = log.type === 'task_status_changed' && log.toStatus === 'done';
         const reopened = log.type === 'task_status_changed' && log.fromStatus === 'done';
+        const deleted = log.type.endsWith('_deleted');
         const Icon = isDone
           ? CircleCheck
           : reopened
@@ -17,7 +18,9 @@ export function ActivityList({ logs }: { logs: ActivityLog[] }) {
               ? Plus
               : log.type === 'task_archived'
                 ? Archive
-                : Circle;
+                : deleted
+                  ? Trash2
+                  : Circle;
         const label = isDone
           ? 'Completed'
           : reopened
@@ -28,7 +31,13 @@ export function ActivityList({ logs }: { logs: ActivityLog[] }) {
                 ? 'Story created'
                 : log.type === 'task_archived'
                   ? 'Task archived'
-                  : 'Status changed';
+                  : log.type === 'epic_deleted'
+                    ? 'Epic deleted'
+                    : log.type === 'story_deleted'
+                      ? 'Story deleted'
+                      : log.type === 'task_deleted'
+                        ? 'Task deleted'
+                        : 'Status changed';
         return (
           <li key={log.id}>
             <div className={`activity-icon ${isDone ? 'success' : ''}`}>

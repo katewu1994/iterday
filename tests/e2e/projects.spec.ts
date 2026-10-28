@@ -12,6 +12,7 @@ test('creates and edits multilingual hierarchy, archives and explicitly restores
   await page.getByRole('button', { name: 'Create Epic', exact: true }).click();
   await expect(page.getByText('Give this a title.')).toBeVisible();
   await page.getByLabel('Title', { exact: true }).fill(epic);
+  await page.getByRole('radio', { name: 'Sage', exact: true }).check();
   await page.getByRole('button', { name: 'Create Epic', exact: true }).click();
   const project = page
     .locator('section.project')
@@ -52,4 +53,16 @@ test('creates and edits multilingual hierarchy, archives and explicitly restores
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await expect(project.getByRole('button', { name: `${task} saved`, exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Board', exact: true }).click();
+  const card = page.getByRole('article', { name: `${task} saved`, exact: true });
+  const tag = card.getByRole('button', { name: `Edit Epic tag: ${epic}`, exact: true });
+  await expect(tag).toHaveAttribute('data-color', 'sage');
+  await tag.click();
+  await expect(page.getByRole('heading', { name: 'Edit Epic', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Sage', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: 'Rose', exact: true }).check();
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(tag).toHaveAttribute('data-color', 'rose');
+  await page.reload();
+  await expect(tag).toHaveAttribute('data-color', 'rose');
 });

@@ -30,12 +30,20 @@
   --accent-soft: #edf0ff;
   --success: #32715d;
   --danger: #ad4e3b;
-  --board-todo: #4d667e;
-  --board-doing: #6b5c83;
-  --board-done: #486c57;
+  /* Keep the original lightness/chroma; reserve status color for surfaces and small markers. */
+  --board-todo: oklch(49.990037% 0.04871341 85);
+  --board-doing: oklch(50.455593% 0.06320887 160);
+  --board-done: oklch(49.743116% 0.05333251 250);
+  --board-todo-bg: oklch(93.704861% 0.00577599 85);
+  --board-doing-bg: oklch(93.732206% 0.00576066 160);
+  --board-done-bg: oklch(93.686247% 0.00442373 250);
   --priority-high: #96585b;
   --priority-medium: #806334;
   --priority-low: #5f6e80;
+  --tag-lightness: 46%;
+  --tag-chroma: 0.05;
+  --tag-background-mix: 10%;
+  --tag-border-mix: 22%;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -50,12 +58,19 @@
     --accent-soft: #29324e;
     --success: #92cab2;
     --danger: #edb09d;
-    --board-todo: #a5bdd1;
-    --board-doing: #c1b2d8;
-    --board-done: #a1c5af;
+    --board-todo: oklch(78.678474% 0.03878802 85);
+    --board-doing: oklch(78.849667% 0.05549111 160);
+    --board-done: oklch(79.088052% 0.04947963 250);
+    --board-todo-bg: oklch(26.500336% 0.0111484 85);
+    --board-doing-bg: oklch(26.504106% 0.01159053 160);
+    --board-done-bg: oklch(26.52103% 0.00851176 250);
     --priority-high: #d5a4a7;
     --priority-medium: #d1b782;
     --priority-low: #acbacc;
+    --tag-lightness: 78%;
+    --tag-chroma: 0.045;
+    --tag-background-mix: 12%;
+    --tag-border-mix: 24%;
     color-scheme: dark;
   }
 }
@@ -67,9 +82,11 @@ body {
   font-size: 14px;
   line-height: 1.6;
 }
-a {
-  color: inherit;
-  text-decoration: none;
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 button,
 a,
@@ -241,6 +258,19 @@ nav a.active {
   gap: 8px;
   justify-content: flex-end;
   margin-top: 24px;
+}
+.editor-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.editor-delete {
+  margin-right: auto;
+  color: var(--danger);
+}
+.editor-save-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 .loading {
   display: flex;
@@ -544,6 +574,22 @@ nav a.active {
 .item-actions button svg {
   width: 14px;
 }
+.item-actions .delete-action {
+  color: var(--danger);
+}
+.delete-scope {
+  margin: 16px 0 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.delete-scope ul {
+  list-style: disc;
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
 .stories {
   margin: 18px 0 4px 48px;
 }
@@ -663,6 +709,33 @@ nav a.active {
     align-items: center;
   }
 }
+.app-shell-board {
+  height: 100dvh;
+}
+.app-shell-board .main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: none;
+  overflow: hidden;
+}
+.app-shell-board .main > :not(.board-page) {
+  flex-shrink: 0;
+}
+.board-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.board-page > :not(.kanban) {
+  flex-shrink: 0;
+}
+.board-page > .panel {
+  min-height: 0;
+  flex-shrink: 1;
+  overflow-y: auto;
+}
 .board-toolbar {
   display: flex;
   justify-content: space-between;
@@ -693,33 +766,46 @@ nav a.active {
 .kanban {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  flex: 1;
+  min-height: 0;
 }
 .kanban-column[data-status='todo'],
+.task-card-preview[data-status='todo'],
 .board-tabs button[data-status='todo'] {
   --board-tone: var(--board-todo);
+  --board-fill: var(--board-todo-bg);
 }
 .kanban-column[data-status='doing'],
+.task-card-preview[data-status='doing'],
 .board-tabs button[data-status='doing'] {
   --board-tone: var(--board-doing);
+  --board-fill: var(--board-doing-bg);
 }
 .kanban-column[data-status='done'],
+.task-card-preview[data-status='done'],
 .board-tabs button[data-status='done'] {
   --board-tone: var(--board-done);
+  --board-fill: var(--board-done-bg);
 }
 .kanban-column {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--board-tone) 6%, var(--soft));
+  background: var(--board-fill);
   padding: 12px;
-  min-height: 420px;
-  border: 1px solid color-mix(in srgb, var(--board-tone) 12%, var(--line));
+  border: 1px solid var(--line);
 }
 .kanban-column.drop-over {
   border-color: var(--board-tone);
 }
 .column-header {
   display: flex;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
   min-height: 43px;
@@ -729,13 +815,13 @@ nav a.active {
 .column-header h2 {
   font-size: 13px;
   font-weight: 600;
-  color: var(--board-tone);
+  color: var(--fg);
 }
 .column-count {
-  color: var(--board-tone);
+  color: var(--muted);
   font-size: 11px;
-  background: color-mix(in srgb, var(--board-tone) 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--board-tone) 18%, var(--surface));
+  background: var(--surface);
+  border: 1px solid var(--line);
   padding: 0 6px;
   border-radius: 4px;
 }
@@ -747,15 +833,26 @@ nav a.active {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 300px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 35%, transparent) transparent;
+  scrollbar-gutter: stable;
+  padding: 6px;
+  margin: -6px;
+  scroll-padding-block: 6px;
 }
 .task-card {
+  flex-shrink: 0;
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 12px;
   padding: 14px;
   box-shadow:
-    inset 3px 0 0 color-mix(in srgb, var(--board-tone) 45%, var(--surface)),
+    inset 3px 0 0 color-mix(in srgb, var(--muted) 28%, var(--surface)),
     0 2px 4px #00000002;
   min-width: 0;
   cursor: grab;
@@ -766,8 +863,13 @@ nav a.active {
   z-index: 5;
   cursor: grabbing;
 }
+.task-card-preview {
+  cursor: grabbing;
+  pointer-events: none;
+  box-shadow: 0 8px 24px #0000001a;
+}
 .task-card:hover {
-  border-color: color-mix(in srgb, var(--board-tone) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--muted) 35%, var(--line));
 }
 .task-card-top {
   display: flex;
@@ -779,7 +881,7 @@ nav a.active {
 .task-context {
   font-size: 10px;
   letter-spacing: 0.3px;
-  color: var(--board-tone);
+  color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -800,20 +902,130 @@ nav a.active {
 .completed-card .card-title {
   color: var(--muted);
 }
-.task-story {
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.task-meta {
+.task-tags {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.epic-tag {
+  --tag-tone: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--tag-border, var(--line));
+  border-radius: 5px;
+  background: var(--tag-background, var(--soft));
+  color: var(--tag-tone);
+  font-size: 10px;
+  text-align: left;
+}
+.epic-tag[data-color]:not([data-color='neutral']) {
+  --tag-tone: oklch(var(--tag-lightness) var(--tag-chroma) var(--tag-hue));
+  --tag-background: color-mix(in oklch, var(--tag-tone) var(--tag-background-mix), var(--surface));
+  --tag-border: color-mix(in oklch, var(--tag-tone) var(--tag-border-mix), var(--surface));
+}
+.epic-tag[data-color='blue'] {
+  --tag-hue: 250;
+}
+.epic-tag[data-color='teal'] {
+  --tag-hue: 190;
+}
+.epic-tag[data-color='sage'] {
+  --tag-hue: 145;
+}
+.epic-tag[data-color='lavender'] {
+  --tag-hue: 300;
+}
+.epic-tag[data-color='rose'] {
+  --tag-hue: 15;
+}
+.epic-tag[data-color='sand'] {
+  --tag-hue: 85;
+}
+button.epic-tag:hover {
+  border-color: var(--tag-tone);
+}
+.epic-tag > svg {
+  flex-shrink: 0;
+}
+.epic-tag > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tag-color-field {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.tag-color-field legend {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.tag-color-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tag-color-option {
+  position: relative;
+  cursor: pointer;
+}
+.tag-color-option input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.tag-color-swatch {
+  width: 100%;
+  min-height: 44px;
+  gap: 7px;
+  padding: 8px;
+  font-size: 12px;
+}
+.tag-color-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tag-color-check {
+  margin-left: auto;
+  opacity: 0;
+}
+.tag-color-option input:checked + .tag-color-swatch {
+  border-color: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+}
+.tag-color-option input:checked + .tag-color-swatch .tag-color-check {
+  opacity: 1;
+}
+.tag-color-option input:focus-visible + .tag-color-swatch {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.tag-color-field:disabled {
+  opacity: 0.55;
+}
+.field-hint {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-card-details {
+  display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 17px;
+  flex-shrink: 0;
   font-size: 10px;
   color: var(--muted);
 }
@@ -842,6 +1054,8 @@ nav a.active {
   display: flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .column-empty {
   color: var(--muted);
@@ -867,6 +1081,13 @@ nav a.active {
   }
 }
 @media (max-width: 700px) {
+  .app-shell-board {
+    display: flex;
+    flex-direction: column;
+  }
+  .app-shell-board .sidebar {
+    flex-shrink: 0;
+  }
   .board-toolbar {
     align-items: flex-start;
   }
@@ -892,10 +1113,9 @@ nav a.active {
   }
   .kanban-column {
     display: none;
-    min-height: 300px;
   }
   .kanban-column.mobile-selected {
-    display: block;
+    display: flex;
   }
   .board-tabs {
     display: flex;
@@ -914,8 +1134,9 @@ nav a.active {
   }
   .board-tabs button[aria-selected='true'] {
     border-bottom-color: var(--board-tone);
-    color: var(--board-tone);
-    background: color-mix(in srgb, var(--board-tone) 8%, var(--surface));
+    color: var(--fg);
+    background: var(--board-fill);
+    font-weight: 600;
     border-radius: 6px 6px 0 0;
   }
   .board-tabs span {
@@ -933,18 +1154,18 @@ nav a.active {
   .task-card {
     padding: 16px;
   }
-  .task-meta {
+  .task-card-details {
     font-size: 12px;
   }
   .task-context,
-  .task-story {
+  .epic-tag {
     font-size: 12px;
+  }
+  .tag-color-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .card-title {
     font-size: 15px;
-  }
-  .column-tasks {
-    min-height: 200px;
   }
 }
 .kpi-grid {

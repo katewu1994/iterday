@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { serverTimestamp, updateDoc } from 'firebase/firestore';
+import { deleteField, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { ConflictError } from '@/data/repository';
 import { visibleTasks } from '@/domain/selectors';
 import type { ActivityLog, Epic, Story, Task } from '@/domain/types';
@@ -13,6 +13,43 @@ afterEach(async () => {
   await c?.close();
 });
 describe('transactional hierarchy CRUD', () => {
+  it('persists Epic colors, rejects changed retries and stale edits, and preserves color through restoration', async () => {
+    const input = { title: 'Learning', tagColor: 'sage' as const };
+    const id = await c.repo.createEpic(input, 1024);
+    const original = await read<Epic>(c.db, 'epics', id);
+    expect(original.tagColor).toBe('sage');
+    await c.repo.createEpic(input, 1024, id);
+    await expect(
+      c.repo.createEpic({ ...input, tagColor: 'rose' }, 1024, id),
+    ).rejects.toBeInstanceOf(ConflictError);
+    await c.repo.editEpic(original, { title: original.title, tagColor: 'lavender' });
+    await expect(
+      c.repo.editEpic(original, { title: original.title, tagColor: 'blue' }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    const edited = await read<Epic>(c.db, 'epics', id);
+    expect(edited.tagColor).toBe('lavender');
+    expect(edited.createdAt.isEqual(original.createdAt)).toBe(true);
+    await c.repo.archiveEpic(edited, true);
+    await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', id), false);
+    expect((await read<Epic>(c.db, 'epics', id)).tagColor).toBe('lavender');
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
+  });
+  it('keeps legacy Epics editable and preserves a saved color when an edit omits it', async () => {
+    const id = await c.repo.createEpic({ title: 'Legacy' }, 1024);
+    await updateDoc(c.repo.ref('epics', id), {
+      tagColor: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+    await c.repo.editEpic(await read<Epic>(c.db, 'epics', id), {
+      title: 'Legacy updated',
+      tagColor: 'blue',
+    });
+    await c.repo.editEpic(await read<Epic>(c.db, 'epics', id), { title: 'Title only' });
+    expect(await read<Epic>(c.db, 'epics', id)).toMatchObject({
+      title: 'Title only',
+      tagColor: 'blue',
+    });
+  });
   it('creates the sibling hierarchy and exactly one log per retried creation', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     await c.repo.createStory({ title: story.title, epicId: epic.id, status: 'active' }, story.id);

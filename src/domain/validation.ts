@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { epicTagColors } from './types';
+export const epicTagColorSchema = z.enum(epicTagColors);
 export const titleSchema = z
   .string()
   .trim()
@@ -20,6 +22,7 @@ export const editorSchema = z.object({
   taskStatus: z.enum(['todo', 'doing', 'done']),
   priority: z.enum(['low', 'medium', 'high']),
   dueDate: dateSchema,
+  tagColor: epicTagColorSchema,
 });
 export type EditorValues = z.infer<typeof editorSchema>;
 export function errorMessage(error: unknown) {

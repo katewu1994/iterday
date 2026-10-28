@@ -17,6 +17,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   owner: boolean;
+  emulator: boolean;
   signIn: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -82,7 +83,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const ownerUid = firebaseRuntime.client?.config.ownerUid;
   return (
     <Context.Provider
-      value={{ user, loading, error, owner: !!ownerUid && user?.uid === ownerUid, signIn, logout }}
+      value={{
+        user,
+        loading,
+        error,
+        owner: !!ownerUid && user?.uid === ownerUid,
+        emulator: firebaseRuntime.client?.config.emulator === true,
+        signIn,
+        logout,
+      }}
     >
       {children}
     </Context.Provider>

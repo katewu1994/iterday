@@ -17,9 +17,12 @@ import {
   updateDoc,
   writeBatch,
   type Firestore,
+  type DocumentData,
+  type DocumentReference,
   setLogLevel,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { epicTagColors } from '../../src/domain/types';
 
 let env: RulesTestEnvironment;
 let rules: string;
@@ -57,10 +60,30 @@ function db(uid = 'demo-owner') {
     .authenticatedContext(uid, { email: 'owner@example.test' })
     .firestore() as unknown as Firestore;
 }
+// Exercise real SDK writes, including the ancestor updates required for membership changes.
+async function writeChild(ref: DocumentReference, data: DocumentData) {
+  const batch = writeBatch(ref.firestore);
+  if (ref.parent.id === 'stories') {
+    batch.update(doc(ref.firestore, `${root}/epics/${data.epicId}`), {
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    const storyRef = doc(ref.firestore, `${root}/stories/${data.storyId}`);
+    const parent = await getDoc(storyRef);
+    if (parent.exists()) {
+      batch.update(storyRef, { updatedAt: serverTimestamp() });
+      batch.update(doc(ref.firestore, `${root}/epics/${parent.data().epicId}`), {
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+  batch.set(ref, data);
+  return batch.commit();
+}
 async function parents() {
   const owner = db();
   await setDoc(doc(owner, `${root}/epics/e1`), epic());
-  await setDoc(doc(owner, `${root}/stories/s1`), story());
+  await writeChild(doc(owner, `${root}/stories/s1`), story());
   return owner;
 }
 beforeAll(async () => {
@@ -79,9 +102,11 @@ afterAll(async () => {
 });
 
 describe('owner boundary', () => {
-  it('allows owner reads/creates/updates in the five collections and denies hard delete', async () => {
+  it('allows owner reads/creates/updates/deletes and preserves history and Reviews', async () => {
     const owner = await parents();
     const batch = writeBatch(owner);
+    batch.update(doc(owner, `${root}/stories/s1`), { updatedAt: serverTimestamp() });
+    batch.update(doc(owner, `${root}/epics/e1`), { updatedAt: serverTimestamp() });
     batch.set(doc(owner, `${root}/tasks/t1`), task());
     batch.set(doc(owner, `${root}/activity_logs/l1`), {
       id: 'l1',
@@ -108,7 +133,11 @@ describe('owner boundary', () => {
     );
     for (const col of ['epics', 'stories', 'tasks', 'activity_logs', 'reviews'])
       await assertSucceeds(getDocs(collection(owner, `${root}/${col}`)));
-    await assertFails(deleteDoc(doc(owner, `${root}/tasks/t1`)));
+    await assertSucceeds(deleteDoc(doc(owner, `${root}/tasks/t1`)));
+    await assertSucceeds(deleteDoc(doc(owner, `${root}/stories/s1`)));
+    await assertSucceeds(deleteDoc(doc(owner, `${root}/epics/e1`)));
+    await assertFails(deleteDoc(doc(owner, `${root}/activity_logs/l1`)));
+    await assertFails(deleteDoc(doc(owner, `${root}/reviews/daily_2026-10-21`)));
     await assertFails(
       updateDoc(doc(owner, `${root}/activity_logs/l1`), { titleSnapshot: 'tampered' }),
     );
@@ -176,7 +205,124 @@ describe('owner boundary', () => {
     }
   });
 });
+describe('permanent deletion permissions', () => {
+  it('requires ancestor timestamps for child additions and moves so active deletion scopes cannot miss them', async () => {
+    const owner = await parents();
+    const taskRef = doc(owner, `${root}/tasks/t1`);
+    await assertFails(setDoc(taskRef, task()));
+    await assertSucceeds(writeChild(taskRef, task()));
+    const storyRef = doc(owner, `${root}/stories/s2`);
+    await assertFails(setDoc(storyRef, { ...story(), id: 's2' }));
+    await assertSucceeds(writeChild(storyRef, { ...story(), id: 's2' }));
+    await assertFails(updateDoc(taskRef, { storyId: 's2', updatedAt: serverTimestamp() }));
+    const move = writeBatch(owner);
+    for (const path of ['stories/s1', 'stories/s2', 'epics/e1'])
+      move.update(doc(owner, `${root}/${path}`), { updatedAt: serverTimestamp() });
+    move.update(taskRef, { storyId: 's2', updatedAt: serverTimestamp() });
+    await assertSucceeds(move.commit());
+    await setDoc(doc(owner, `${root}/epics/e2`), epic('e2'));
+    await assertFails(updateDoc(storyRef, { epicId: 'e2', updatedAt: serverTimestamp() }));
+    const moveStory = writeBatch(owner);
+    for (const id of ['e1', 'e2'])
+      moveStory.update(doc(owner, `${root}/epics/${id}`), { updatedAt: serverTimestamp() });
+    moveStory.update(storyRef, { epicId: 'e2', updatedAt: serverTimestamp() });
+    await assertSucceeds(moveStory.commit());
+  });
+  it.each([false, true])(
+    'keeps deletion owner-only across UID paths, anonymous clients and nested paths (archived: %s)',
+    async (archived) => {
+      const owner = await parents();
+      await writeChild(doc(owner, `${root}/tasks/t1`), task());
+      if (archived)
+        await updateDoc(doc(owner, `${root}/epics/e1`), {
+          status: 'archived',
+          updatedAt: serverTimestamp(),
+        });
+      for (const other of [
+        db('other-user'),
+        env.unauthenticatedContext().firestore() as unknown as Firestore,
+      ]) {
+        for (const path of ['epics/e1', 'stories/s1', 'tasks/t1'])
+          await assertFails(deleteDoc(doc(other, `${root}/${path}`)));
+      }
+      for (const path of [
+        'users/other-user/epics/e1',
+        `${root}/private/x`,
+        `${root}/epics/e1/stories/s1`,
+      ])
+        await assertFails(deleteDoc(doc(owner, path)));
+    },
+  );
+  it('allows active ancestry to be removed atomically while preserving the deletion event', async () => {
+    const owner = await parents();
+    await writeChild(doc(owner, `${root}/tasks/t1`), task());
+    const batch = writeBatch(owner);
+    for (const path of ['epics/e1', 'stories/s1', 'tasks/t1'])
+      batch.delete(doc(owner, `${root}/${path}`));
+    batch.set(doc(owner, `${root}/activity_logs/deletion`), {
+      id: 'deletion',
+      type: 'epic_deleted',
+      entityId: 'e1',
+      epicId: 'e1',
+      titleSnapshot: epic().title,
+      occurredAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+    expect((await getDoc(doc(owner, `${root}/epics/e1`))).exists()).toBe(false);
+    await assertSucceeds(getDoc(doc(owner, `${root}/activity_logs/deletion`)));
+    await assertFails(deleteDoc(doc(owner, `${root}/activity_logs/deletion`)));
+  });
+  it('rejects invented deletion events and rolls back deletion if its log has a false snapshot', async () => {
+    const owner = await parents();
+    const ref = doc(owner, `${root}/tasks/t1`);
+    await writeChild(ref, task());
+    await updateDoc(ref, { archivedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const log = {
+      id: 'deletion',
+      type: 'task_deleted',
+      entityId: 't1',
+      epicId: 'e1',
+      storyId: 's1',
+      titleSnapshot: task().title,
+      occurredAt: serverTimestamp(),
+    };
+    const logRef = doc(owner, `${root}/activity_logs/deletion`);
+    await assertFails(setDoc(logRef, log));
+    const bad = writeBatch(owner);
+    bad.delete(ref);
+    bad.set(logRef, { ...log, titleSnapshot: 'False snapshot' });
+    await assertFails(bad.commit());
+    expect((await getDoc(ref)).exists()).toBe(true);
+    expect((await getDoc(logRef)).exists()).toBe(false);
+    const valid = writeBatch(owner);
+    valid.delete(ref);
+    valid.set(logRef, log);
+    await assertSucceeds(valid.commit());
+  });
+});
 describe('schema and timestamp integrity', () => {
+  it('accepts every palette color on create and update, including legacy documents without a color', async () => {
+    const owner = await parents();
+    for (const tagColor of epicTagColors) {
+      const id = `palette-${tagColor}`;
+      await assertSucceeds(setDoc(doc(owner, `${root}/epics/${id}`), { ...epic(id), tagColor }));
+      await assertSucceeds(
+        updateDoc(doc(owner, `${root}/epics/e1`), { tagColor, updatedAt: serverTimestamp() }),
+      );
+    }
+  });
+  it.each(['#ff0000', 'bright-red', '', 1, null, {}, ['blue']])(
+    'rejects an invalid tag color on create and update: %j',
+    async (tagColor) => {
+      const owner = await parents();
+      await assertFails(
+        setDoc(doc(owner, `${root}/epics/invalid`), { ...epic('invalid'), tagColor }),
+      );
+      await assertFails(
+        updateDoc(doc(owner, `${root}/epics/e1`), { tagColor, updatedAt: serverTimestamp() }),
+      );
+    },
+  );
   it.each([
     { title: '' },
     { title: '   ' },
@@ -202,8 +348,10 @@ describe('schema and timestamp integrity', () => {
   });
   it('requires existing same-owner references and consistent completion timestamps', async () => {
     const owner = await parents();
-    await assertFails(setDoc(doc(owner, `${root}/tasks/t1`), { ...task(), storyId: 'missing' }));
-    await setDoc(doc(owner, `${root}/tasks/t1`), task());
+    await assertFails(
+      writeChild(doc(owner, `${root}/tasks/t1`), { ...task(), storyId: 'missing' }),
+    );
+    await writeChild(doc(owner, `${root}/tasks/t1`), task());
     const ref = doc(owner, `${root}/tasks/t1`);
     await assertFails(updateDoc(ref, { status: 'done', updatedAt: serverTimestamp() }));
     await assertSucceeds(
@@ -256,8 +404,8 @@ describe('calendar date integrity', () => {
   ])('rejects %s in Task creates/updates and daily Review keys', async (date) => {
     const owner = await parents();
     const ref = doc(owner, `${root}/tasks/t1`);
-    await assertFails(setDoc(ref, { ...task(), dueDate: date }));
-    await setDoc(ref, task());
+    await assertFails(writeChild(ref, { ...task(), dueDate: date }));
+    await writeChild(ref, task());
     await assertFails(updateDoc(ref, { dueDate: date, updatedAt: serverTimestamp() }));
     await assertFails(
       setDoc(doc(owner, `${root}/reviews/daily_${date}`), {
@@ -275,7 +423,7 @@ describe('calendar date integrity', () => {
     async (date) => {
       const owner = await parents();
       const ref = doc(owner, `${root}/tasks/t1`);
-      await assertSucceeds(setDoc(ref, { ...task(), dueDate: date }));
+      await assertSucceeds(writeChild(ref, { ...task(), dueDate: date }));
       await assertSucceeds(updateDoc(ref, { dueDate: null, updatedAt: serverTimestamp() }));
       await assertSucceeds(
         setDoc(doc(owner, `${root}/reviews/daily_${date}`), {
@@ -293,15 +441,15 @@ describe('calendar date integrity', () => {
 describe('archive enforcement through the owner SDK', () => {
   it('blocks creates, edits and moving descendants out of archived ancestors', async () => {
     const owner = await parents();
-    await setDoc(doc(owner, `${root}/tasks/t1`), task());
+    await writeChild(doc(owner, `${root}/tasks/t1`), task());
     await setDoc(doc(owner, `${root}/epics/e2`), epic('e2'));
-    await setDoc(doc(owner, `${root}/stories/s2`), { ...story(), id: 's2', epicId: 'e2' });
+    await writeChild(doc(owner, `${root}/stories/s2`), { ...story(), id: 's2', epicId: 'e2' });
     await updateDoc(doc(owner, `${root}/epics/e1`), {
       status: 'archived',
       updatedAt: serverTimestamp(),
     });
-    await assertFails(setDoc(doc(owner, `${root}/stories/s3`), { ...story(), id: 's3' }));
-    await assertFails(setDoc(doc(owner, `${root}/tasks/t2`), { ...task(), id: 't2' }));
+    await assertFails(writeChild(doc(owner, `${root}/stories/s3`), { ...story(), id: 's3' }));
+    await assertFails(writeChild(doc(owner, `${root}/tasks/t2`), { ...task(), id: 't2' }));
     for (const [path, patch] of [
       ['stories/s1', { title: 'Edited' }],
       ['stories/s1', { epicId: 'e2' }],
@@ -320,7 +468,7 @@ describe('archive enforcement through the owner SDK', () => {
       status: 'archived',
       updatedAt: serverTimestamp(),
     });
-    await assertFails(setDoc(doc(owner, `${root}/tasks/t2`), { ...task(), id: 't2' }));
+    await assertFails(writeChild(doc(owner, `${root}/tasks/t2`), { ...task(), id: 't2' }));
     await assertFails(
       updateDoc(doc(owner, `${root}/tasks/t1`), { storyId: 's2', updatedAt: serverTimestamp() }),
     );
@@ -328,9 +476,9 @@ describe('archive enforcement through the owner SDK', () => {
 
   it('rejects destinations that are archived or have an archived Epic', async () => {
     const owner = await parents();
-    await setDoc(doc(owner, `${root}/tasks/t1`), task());
+    await writeChild(doc(owner, `${root}/tasks/t1`), task());
     await setDoc(doc(owner, `${root}/epics/e2`), epic('e2'));
-    await setDoc(doc(owner, `${root}/stories/s2`), { ...story(), id: 's2', epicId: 'e2' });
+    await writeChild(doc(owner, `${root}/stories/s2`), { ...story(), id: 's2', epicId: 'e2' });
     await updateDoc(doc(owner, `${root}/stories/s2`), {
       status: 'archived',
       updatedAt: serverTimestamp(),
@@ -356,7 +504,7 @@ describe('archive enforcement through the owner SDK', () => {
 
   it('validates ancestors after an atomic batch, including edits and creates', async () => {
     const owner = await parents();
-    await setDoc(doc(owner, `${root}/tasks/t1`), task());
+    await writeChild(doc(owner, `${root}/tasks/t1`), task());
     for (const ancestor of ['epics/e1', 'stories/s1']) {
       const batch = writeBatch(owner);
       batch.update(doc(owner, `${root}/${ancestor}`), {
@@ -384,7 +532,7 @@ describe('archive enforcement through the owner SDK', () => {
     const taskRef = doc(owner, `${root}/tasks/t1`);
     const storyRef = doc(owner, `${root}/stories/s1`);
     const epicRef = doc(owner, `${root}/epics/e1`);
-    await setDoc(taskRef, task());
+    await writeChild(taskRef, task());
     await updateDoc(taskRef, {
       status: 'done',
       completedAt: serverTimestamp(),

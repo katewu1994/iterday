@@ -33,6 +33,9 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
       'true',
     );
     await page.keyboard.press('ArrowUp');
+    await expect(
+      page.getByRole('status').filter({ hasText: `over droppable area ${a1}` }),
+    ).toHaveCount(1);
     await page.keyboard.press('Space');
     await expect(page.getByText('Task order saved.', { exact: true })).toBeVisible();
     await expect

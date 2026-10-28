@@ -78,8 +78,8 @@ export function LoginPage() {
           </Button>
         ) : (
           <p>
-            Local development: run <code>npm run emulators</code> and{' '}
-            <code>npm run dev:emulator</code>. For cloud setup, follow README.md.
+            Local development: run <code>npm run emulators</code> and <code>npm run dev</code>. For
+            cloud setup, follow README.md.
           </p>
         )}
         <div className="login-note">

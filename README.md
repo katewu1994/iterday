@@ -5,7 +5,7 @@
 ## 功能
 
 - Google 登录、登录恢复与唯一 Owner UID 访问控制。
-- Epic / Story / Task 创建、编辑、归档和恢复。
+- Epic / Story / Task 创建、编辑、归档、恢复和永久删除。
 - 三列 Kanban，支持整卡拖拽、筛选、键盘操作和移动端状态页签；Edit Task 可选择状态。
 - Overview 展示进行中任务、截止日期、当前任务完成率及活动趋势。
 - Activity History 与 Daily / Weekly Review；统计使用 `Asia/Tokyo`，一周从周一开始。
@@ -13,9 +13,11 @@
 
 完成次数按进入 Done 的事件计数，当前 Done 数和任务完成率按当前可见任务计算。归档只改变对象自身；恢复子项前需要恢复祖先。保存失败、离线或并发冲突时保留输入。
 
+**Projects** 中的每个 Epic / Story / Task 同时提供 Archive 与 Delete；删除无需先归档，归档列表中也可直接删除。点击后先显示确认弹窗和删除数量，输入 `DELETE` 并确认后才提交；删除 Epic / Story 会一并删除其下所有 Story / Task，包括单独归档的子项，无法恢复。Activity History 与已保存的 Review 保留。超过单次原子删除上限的分组会提示先删除部分子项，不会分批静默删除。
+
 ## 本地开发
 
-使用 Node.js 24（见 `.nvmrc`）、npm 和 Java 21。无需真实 Firebase 项目即可运行 Emulator 模式。
+使用 Node.js 24（见 `.nvmrc`）、npm 和 Java 21。本地开发默认使用独立的 Auth / Firestore Emulators，无需真实 Firebase 项目。
 
 ```sh
 npm ci
@@ -25,26 +27,34 @@ npm run emulators
 另开终端运行前端：
 
 ```sh
-npm run dev:emulator
+npm run dev
 ```
 
-打开 [本地应用](http://127.0.0.1:5173)，选择 **Continue as local owner**。这会使用 Auth Emulator 的模拟 Google 身份 `demo-owner`，数据保存在 `demo-iterday` 的本地 Firestore；不代表真实 Google OAuth 登录。
+打开 [本地应用](http://localhost:5173)，选择 **Continue as local owner**。这会使用 Auth Emulator 的模拟 Google 身份 `demo-owner`，数据保存在 `demo-iterday` 的本地 Firestore；不代表真实 Google OAuth 登录。`npm run dev:emulator` 仍可显式启动同一套本地模式。
 
 | 服务             | 地址                                    |
 | ---------------- | --------------------------------------- |
-| 应用             | `http://127.0.0.1:5173`                 |
+| 应用             | `http://localhost:5173`                 |
 | Emulator UI      | `http://127.0.0.1:4000`                 |
 | Auth / Firestore | `127.0.0.1:9099` / `127.0.0.1:8080`     |
 | Hosting 检查     | `http://127.0.0.1:5005`（仅检查时启动） |
 
-模拟器正常退出时将数据导出到被忽略的 `.firebase/data`，下次启动载入。Emulator 模式忽略生产配置，连接失败不会切换到生产环境。
+模拟器正常退出时将数据导出到被忽略的 `.firebase/data`，下次启动载入。已有本地数据继续保留，不自动复制线上数据。
+
+| 运行位置 / 方式                                        | 数据与登录                                   |
+| ------------------------------------------------------ | -------------------------------------------- |
+| `npm run dev`、`dev:emulator`                          | 本地 `demo-iterday` + 模拟 Google 身份       |
+| localhost / `127.0.0.0/8` / IPv6 loopback 上预览生产构建 | 同一套本地 Emulators，忽略生产配置           |
+| 正式 Hosting 域名上的生产构建                          | `.env.local` 中的线上项目 + 真实 Google 登录 |
+
+localhost 使用单独的 Firebase App 登录会话，并显示 **Local emulator**。即使 `.env.local` 中保留了生产配置，本地也不会使用它。模拟器不可用时只报连接错误，不切换到线上。开发 / Emulator 构建不可作为正式 Hosting 版本使用；线上发布前执行 `npm run build`。本地与线上没有自动同步。
 
 ## 连接 Firebase
 
 1. 在 [Firebase Console](https://console.firebase.google.com/) 创建或选择项目，注册 Web App，并创建 **Standard / Native Firestore** 数据库。保留默认拒绝的生产规则。
-2. 在 Authentication 中启用 Google，配置支持邮箱和授权域名。本地真实登录需要允许 `localhost`，部署后还需允许实际 Hosting 域名。[Google 登录说明](https://firebase.google.com/docs/auth/web/google-signin)
-3. 复制 `.env.example` 为 `.env.local`，填入 Web SDK 配置，暂时保留 `VITE_OWNER_UID` 为空。
-4. 运行 `npm run dev`，打开 `http://localhost:5173` 并使用预定的 Owner Google 账号登录。此时显示 **Access denied** 是预期行为。将页面或 Authentication → Users 中的 Firebase UID 填入 `VITE_OWNER_UID`，再重启开发服务。
+2. 在 Authentication 中启用 Google，配置支持邮箱，并将实际 Hosting 域名加入授权域名。[Google 登录说明](https://firebase.google.com/docs/auth/web/google-signin)
+3. 复制 `.env.example` 为 `.env.local`，填入用于正式构建的 Web SDK 配置。
+4. 从 Authentication → Users 复制预定 Owner Google 账号的 Firebase UID，填入 `VITE_OWNER_UID`。首次配置若还没有该用户，需要在已获授权发布的 Hosting 站点完成一次 Google 登录；Owner 为空时显示 **Access denied** 是预期行为，可从该页面或 Console 取得 UID。localhost 始终使用模拟身份，不能用于取得真实 Google 账号 UID。Owner 未确定前保持生产 Rules 默认拒绝。
 5. 执行 `npm run firebase:prepare`，审阅生成的 `.firebase/firestore.production.rules` 与 `firebase.production.local.json`，确认路径 UID、登录 UID 和唯一 Owner 一致，再部署规则。
 6. 如果需要阻止其他 Google 账号注册，在 Authentication 用户列表中仅保留允许账号处于启用状态，并在 Settings → User actions 关闭 **Enable create (sign-up)**。实际验证允许账号可重新登录、未登记账号被拒绝。[用户自助服务设置](https://firebase.google.com/docs/auth/users#user_self-service)
 

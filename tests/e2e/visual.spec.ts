@@ -16,6 +16,7 @@ test('all pages fit the viewport in light and dark appearance without runtime er
       {
         title: 'Build a thoughtful daily practice',
         description: 'Make room for learning, one manageable step at a time.',
+        tagColor: 'lavender',
       },
       1024,
     );

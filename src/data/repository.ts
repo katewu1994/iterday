@@ -12,12 +12,13 @@ import type {
   ActivityType,
   AnyEntity,
   Epic,
+  EpicTagColor,
   Priority,
   Story,
   StoryStatus,
   Task,
 } from '@/domain/types';
-import { dateSchema, titleSchema } from '@/domain/validation';
+import { dateSchema, epicTagColorSchema, titleSchema } from '@/domain/validation';
 
 export class ConflictError extends Error {
   constructor() {
@@ -33,6 +34,9 @@ export interface TextInput {
 export interface StoryInput extends TextInput {
   epicId: string;
   status: Exclude<StoryStatus, 'archived'>;
+}
+export interface EpicInput extends TextInput {
+  tagColor?: EpicTagColor;
 }
 export interface TaskInput extends TextInput {
   storyId: string;
@@ -102,6 +106,18 @@ export class Repository {
     const epic = await this.epicParent(tx, story.epicId);
     return { story, epic };
   }
+  touchParents(tx: Transaction, parents: { epic: Epic; story?: Story }[]) {
+    const paths = new Set<string>();
+    for (const { epic, story } of parents) {
+      paths.add(`epics/${epic.id}`);
+      if (story) paths.add(`stories/${story.id}`);
+    }
+    // A child entering or leaving a group must invalidate pending cascade scopes.
+    for (const path of paths) {
+      const [collectionName, id] = path.split('/');
+      tx.update(this.ref(collectionName, id), { updatedAt: serverTimestamp() });
+    }
+  }
   async logged(
     tx: Transaction,
     op: string,
@@ -125,13 +141,21 @@ export class Repository {
   log(tx: Transaction, op: string, values: Omit<ActivityLog, 'id' | 'occurredAt'>) {
     tx.set(this.ref('activity_logs', op), { ...values, id: op, occurredAt: serverTimestamp() });
   }
-  async createEpic(input: TextInput, sortOrder: number, op = this.newId()) {
-    const fields = clean(input);
+  async createEpic(input: EpicInput, sortOrder: number, op = this.newId()) {
+    const fields = {
+      ...clean(input),
+      tagColor: epicTagColorSchema.parse(input.tagColor ?? 'neutral'),
+    };
     const ref = this.ref('epics', op);
     await runTransaction(this.db, async (tx) => {
       const prior = await tx.get(ref);
       if (prior.exists()) {
-        if (prior.data().title !== fields.title) throw new ConflictError();
+        if (
+          prior.data().title !== fields.title ||
+          prior.data().description !== fields.description ||
+          (prior.data().tagColor ?? 'neutral') !== fields.tagColor
+        )
+          throw new ConflictError();
         return;
       }
       tx.set(ref, {
@@ -145,8 +169,11 @@ export class Repository {
     });
     return op;
   }
-  async editEpic(baseline: Epic, input: TextInput) {
-    const fields = clean(input);
+  async editEpic(baseline: Epic, input: EpicInput) {
+    const fields = {
+      ...clean(input),
+      tagColor: epicTagColorSchema.parse(input.tagColor ?? baseline.tagColor ?? 'neutral'),
+    };
     await runTransaction(this.db, async (tx) => {
       const ref = this.ref('epics', baseline.id);
       const current = await this.read<Epic>(tx, ref);
@@ -178,8 +205,9 @@ export class Repository {
           throw new ConflictError();
         return;
       }
-      await this.epicParent(tx, input.epicId);
+      const epic = await this.epicParent(tx, input.epicId);
       if ((await tx.get(ref)).exists()) throw new ConflictError();
+      this.touchParents(tx, [{ epic }]);
       tx.set(ref, {
         id: op,
         ...fields,
@@ -207,8 +235,11 @@ export class Repository {
       const ref = this.ref('stories', baseline.id);
       const current = await this.read<Story>(tx, ref);
       assertBaseline(current, baseline);
-      await this.epicParent(tx, current.epicId);
-      if (input.epicId !== current.epicId) await this.epicParent(tx, input.epicId);
+      const epic = await this.epicParent(tx, current.epicId);
+      if (input.epicId !== current.epicId) {
+        const destination = await this.epicParent(tx, input.epicId);
+        this.touchParents(tx, [{ epic }, { epic: destination }]);
+      }
       tx.update(ref, {
         ...fields,
         epicId: input.epicId,
@@ -254,8 +285,10 @@ export class Repository {
           throw new ConflictError();
         return;
       }
-      const { story } = await this.taskParents(tx, input.storyId);
+      const parents = await this.taskParents(tx, input.storyId);
+      const { story } = parents;
       if ((await tx.get(ref)).exists()) throw new ConflictError();
+      this.touchParents(tx, [parents]);
       tx.set(ref, {
         id: op,
         ...fields,
@@ -286,8 +319,11 @@ export class Repository {
       const current = await this.read<Task>(tx, ref);
       assertBaseline(current, baseline);
       if (current.archivedAt) throw new Error('Restore this task before editing.');
-      await this.taskParents(tx, current.storyId);
-      if (input.storyId !== current.storyId) await this.taskParents(tx, input.storyId);
+      const parents = await this.taskParents(tx, current.storyId);
+      if (input.storyId !== current.storyId) {
+        const destination = await this.taskParents(tx, input.storyId);
+        this.touchParents(tx, [parents, destination]);
+      }
       tx.update(ref, {
         ...fields,
         updatedAt: serverTimestamp(),

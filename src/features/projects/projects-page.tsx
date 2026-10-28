@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Layers3,
   Circle,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
@@ -23,6 +24,8 @@ import {
 import { errorMessage } from '@/domain/validation';
 import { EntityEditor, type EditorTarget } from './entity-editor';
 import { ArchiveDialog, type ArchiveTarget } from './archive-dialog';
+import { DeleteDialog } from './delete-dialog';
+import type { DeletionTarget } from '@/data/entity-deletion';
 
 export default function ProjectsPage() {
   const { data, repo } = useWorkspace();
@@ -30,6 +33,7 @@ export default function ProjectsPage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [archive, setArchive] = useState<ArchiveTarget | null>(null);
+  const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   function toggle(id: string) {
@@ -75,6 +79,16 @@ export default function ProjectsPage() {
           onClick={() => setArchive({ kind, entity, restore: archived })}
         >
           {archived ? <RotateCcw /> : <Archive />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="delete-action"
+          aria-label={`Delete ${entity.title} permanently`}
+          title="Delete permanently"
+          onClick={() => setDeletion({ kind, entity })}
+        >
+          <Trash2 />
         </Button>
       </div>
     );
@@ -273,6 +287,7 @@ export default function ProjectsPage() {
         />
       )}
       {archive && <ArchiveDialog target={archive} onClose={() => setArchive(null)} />}
+      {deletion && <DeleteDialog target={deletion} onClose={() => setDeletion(null)} />}
     </>
   );
 }

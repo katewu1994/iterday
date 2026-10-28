@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useMatch } from 'react-router-dom';
 import {
   LayoutDashboard,
   Columns3,
@@ -23,13 +23,16 @@ export function AppShell({
   children,
   email,
   onSignOut,
+  emulator = false,
 }: {
   children: ReactNode;
   email?: string | null;
   onSignOut?: () => void;
+  emulator?: boolean;
 }) {
+  const isBoard = useMatch('/board');
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isBoard ? ' app-shell-board' : ''}`}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -54,9 +57,7 @@ export function AppShell({
           ))}
         </nav>
         <div className="sidebar-bottom">
-          {import.meta.env.MODE === 'emulator' && (
-            <span className="badge accent">Local emulator</span>
-          )}
+          {emulator && <span className="badge accent">Local emulator</span>}
           {onSignOut && (
             <div className="profile">
               <span title={email ?? 'Owner'}>{email ?? 'Owner workspace'}</span>

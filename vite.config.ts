@@ -5,6 +5,8 @@ import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Checkouts may share node_modules; keep dependency optimization local to each one.
+  cacheDir: fileURLToPath(new URL('./.cache/vite', import.meta.url)),
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },

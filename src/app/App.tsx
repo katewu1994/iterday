@@ -11,9 +11,9 @@ const BoardPage = lazy(() => import('@/features/board/board-page'));
 const DashboardPage = lazy(() => import('@/features/dashboard/dashboard-page'));
 const ReviewsPage = lazy(() => import('@/features/reviews/reviews-page'));
 function WorkspaceLayout() {
-  const { user, logout, error } = useAuth();
+  const { user, logout, error, emulator } = useAuth();
   return (
-    <AppShell email={user?.email} onSignOut={() => void logout()}>
+    <AppShell email={user?.email} onSignOut={() => void logout()} emulator={emulator}>
       <OfflineNotice />
       {error && <ErrorMessage>{error}</ErrorMessage>}
       <WorkspaceProvider>

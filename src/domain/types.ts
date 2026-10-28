@@ -2,6 +2,25 @@ import type { Timestamp } from 'firebase/firestore';
 export type TaskStatus = 'todo' | 'doing' | 'done';
 export type StoryStatus = 'backlog' | 'active' | 'paused' | 'completed' | 'archived';
 export type Priority = 'low' | 'medium' | 'high';
+export const epicTagColors = [
+  'neutral',
+  'blue',
+  'teal',
+  'sage',
+  'lavender',
+  'rose',
+  'sand',
+] as const;
+export type EpicTagColor = (typeof epicTagColors)[number];
+export const epicTagColorLabels: Record<EpicTagColor, string> = {
+  neutral: 'Neutral',
+  blue: 'Blue',
+  teal: 'Teal',
+  sage: 'Sage',
+  lavender: 'Lavender',
+  rose: 'Rose',
+  sand: 'Sand',
+};
 export interface Entity {
   id: string;
   title: string;
@@ -12,6 +31,7 @@ export interface Entity {
 export interface Epic extends Entity {
   status: 'active' | 'archived';
   sortOrder: number;
+  tagColor?: EpicTagColor;
 }
 export interface Story extends Entity {
   epicId: string;
@@ -31,7 +51,10 @@ export type ActivityType =
   | 'task_status_changed'
   | 'task_archived'
   | 'story_created'
-  | 'story_status_changed';
+  | 'story_status_changed'
+  | 'task_deleted'
+  | 'story_deleted'
+  | 'epic_deleted';
 export interface ActivityLog {
   id: string;
   type: ActivityType;
