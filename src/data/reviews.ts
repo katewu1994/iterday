@@ -1,4 +1,4 @@
-import { getDocFromServer, serverTimestamp } from 'firebase/firestore';
+import { serverTimestamp } from 'firebase/firestore';
 import { z } from 'zod';
 import { ConflictError, Repository, runTransaction } from './repository';
 import { period } from '@/domain/dates';
@@ -44,5 +44,12 @@ export async function saveReview(
       { merge: true },
     );
   });
-  return (await getDocFromServer(ref)).data() as Review;
+  // Read directly through a server transaction. A listener-backed read can still
+  // observe its pre-save snapshot before the write reaches the active listener.
+  return runTransaction(repo.db, async (tx) => {
+    const saved = await repo.read<Review>(tx, ref);
+    if (Object.entries(fields).some(([key, value]) => saved[key as keyof ReviewText] !== value))
+      throw new ConflictError();
+    return saved;
+  });
 }

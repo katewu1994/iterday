@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { onSnapshot } from 'firebase/firestore';
 import { saveReview } from '@/data/reviews';
 import type { Review } from '@/domain/types';
 import { client, list, read, resetData } from './helpers';
@@ -13,6 +14,36 @@ afterEach(async () => {
   await c?.close();
 });
 describe('fixed-ID review upserts', () => {
+  it('returns committed text and timestamps while a live listener observes the first save', async () => {
+    let unsubscribe = () => {};
+    try {
+      await new Promise<void>((resolve, reject) => {
+        unsubscribe = onSnapshot(
+          c.repo.ref('reviews', 'weekly_2020-W53'),
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            if (!snapshot.metadata.fromCache && !snapshot.exists()) resolve();
+          },
+          reject,
+        );
+      });
+      const text = {
+        ...empty,
+        achievements: 'A small but steady week.',
+        blockers: 'Too many things at once.',
+        nextFocus: 'One Story at a time.',
+      };
+      const saved = await saveReview(c.repo, 'weekly', '2021-01-01', text, summary, null);
+      expect(saved).toMatchObject({ ...text, id: 'weekly_2020-W53' });
+      expect(saved.createdAt.toMillis()).toBeGreaterThan(0);
+      expect(saved.updatedAt.toMillis()).toBeGreaterThanOrEqual(saved.createdAt.toMillis());
+      const next = await saveReview(c.repo, 'weekly', '2020-12-31', text, summary, saved);
+      expect(next.createdAt.isEqual(saved.createdAt)).toBe(true);
+      expect(next).toMatchObject(text);
+    } finally {
+      unsubscribe();
+    }
+  });
   it('keeps one daily document, its createdAt, multilingual text and an explicit snapshot', async () => {
     const first = await saveReview(
       c.repo,

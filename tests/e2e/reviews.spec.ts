@@ -31,6 +31,10 @@ test('daily and ISO weekly reflections persist and historical periods load hones
   await page.getByLabel('Next Week’s Focus', { exact: true }).fill('One Story at a time.');
   await page.getByRole('button', { name: 'Save review', exact: true }).click();
   await expect(page.getByText('Review saved.', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Wins', { exact: true })).toHaveValue('A small but steady week.');
+  await expect(
+    page.getByText('A newer saved version is available. Your text has been kept.'),
+  ).toHaveCount(0);
   await page.getByLabel('Week containing', { exact: true }).fill('2020-12-31');
   await expect(page.getByLabel('Wins', { exact: true })).toHaveValue('A small but steady week.');
   await page.reload();
