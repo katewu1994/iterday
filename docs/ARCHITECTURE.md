@@ -94,7 +94,7 @@ Epic 可选字段 `tagColor` 仅接受 `neutral / blue / teal / sage / lavender 
 
 订阅只在 Auth 恢复且前端 Owner 检查通过后建立；退出或切换身份时取消订阅并清空内存数据。Rules 独立强制验证认证 UID、路径 UID 和配置的唯一 Owner UID 三者一致。
 
-canonical `firestore.rules` 中 Owner 为空，默认拒绝。`npm run firebase:prepare` 从忽略的 `.env.local` 生成 Owner 专用规则和生产部署配置，不修改云端资源。真实配置、Owner 专用规则和构建产物不进入版本控制。
+canonical `firestore.rules` 中 Owner 为空，默认拒绝。`npm run firebase:prepare` 从忽略的 `.env.local` 生成 Owner 专用规则和生产部署配置；CI 使用 `--ci` 只读取注入的环境变量。两种准备模式均不修改云端资源。真实配置、Owner 专用规则和构建产物不进入版本控制。
 
 Rules 限制字段、类型、长度、时间及真实日历日期，并检查事务提交后的祖先状态。已归档对象编辑前需先恢复，也可直接永久删除。普通应用事务有事件重试去重；Owner 自行调用 SDK 时，Rules 不保证每次变更恰好有一条事件，History 不作为不可篡改审计。
 
@@ -105,5 +105,7 @@ Rules 限制字段、类型、长度、时间及真实日历日期，并检查�
 ## 部署与验证
 
 Hosting 仅发布 `dist/`，仓库文档、环境文件和本地数据不作为静态资源发布。应用不包含 SSR、Cloud Functions、AI、Milestone 或其他后端服务。
+
+GitHub Actions 对 `main` 推送执行检查后自动发布；Pull Request 只验证。生产 job 从同一提交独立构建，先发布 Rules / 索引再发布 Hosting，并核对线上 HTML 与构建产物及 SPA 路由。发布串行执行，重跑旧提交时检查远端 `main`，防止覆盖新版。发布身份使用限定仓库、Owner ID、分支与工作流的 Workload Identity Federation；不向验证 job 提供生产配置或云端身份。
 
 构建与检查命令见 [README](../README.md)，测试范围见 [TESTING.md](TESTING.md)，实际查询与索引见 [QUERIES.md](QUERIES.md)。Vite 打包和 TypeScript 检查分别执行。Emulator 不验证复合索引；真实 Google 登录、手机浏览器、授权域名、云端保存、跨设备同步及并发需要在实际项目单独验证。

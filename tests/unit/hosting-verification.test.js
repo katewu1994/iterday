@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+import { verifyHosting } from '../../scripts/verify-hosting.mjs';
+
+const html = '<!doctype html><div id="root"></div><script src="/assets/app-hash.js"></script>';
+const response = (body = html, ok = true) => ({ ok, text: async () => body });
+
+describe('published build verification', () => {
+  it('checks the built page at the root and nested SPA routes', async () => {
+    const request = vi.fn().mockResolvedValue(response());
+    await verifyHosting('https://hosting.example.test', html, request);
+    expect(request.mock.calls.map(([url]) => url.pathname)).toEqual([
+      '/',
+      '/board',
+      '/reviews/daily',
+    ]);
+    expect(request.mock.calls.every(([url]) => url.searchParams.has('verify'))).toBe(true);
+  });
+  it('rejects a stale release even when it returns a successful response', async () => {
+    const request = vi.fn().mockResolvedValue(response(html.replace('app-hash', 'old-build')));
+    await expect(verifyHosting('https://hosting.example.test', html, request)).rejects.toThrow(
+      'deployed build differs',
+    );
+  });
+  it('rejects broken nested routes rather than treating the home page as sufficient', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(response())
+      .mockResolvedValue(response('', false));
+    await expect(verifyHosting('https://hosting.example.test', html, request)).rejects.toThrow(
+      '/board',
+    );
+  });
+  it('requires HTTPS before making requests', async () => {
+    const request = vi.fn();
+    await expect(verifyHosting('http://hosting.example.test', html, request)).rejects.toThrow(
+      'HTTPS',
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+});

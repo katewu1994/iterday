@@ -4,6 +4,7 @@ dist/
 !.env.example
 .firebase/
 firebase.production.local.json
+gha-creds-*.json
 .cache/
 *-debug.log
 *.tsbuildinfo

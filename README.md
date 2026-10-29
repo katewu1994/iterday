@@ -102,7 +102,15 @@ npm run build
 npx --no-install firebase deploy --project ACTUAL_PROJECT_ID --config firebase.production.local.json --only hosting
 ```
 
-Hosting 仅发布 `dist/`，其余路由 rewrite 到 `/index.html`。部署后验证 Google 登录/退出、Owner 拒绝策略、业务保存、路由刷新、手机兼容和跨设备同步。仓库未包含自动发布工作流，推送到 `main` 不会由本仓库配置触发部署。
+Hosting 仅发布 `dist/`，其余路由 rewrite 到 `/index.html`。部署后验证 Google 登录/退出、Owner 拒绝策略、业务保存、路由刷新、手机兼容和跨设备同步。
+
+### 自动部署
+
+`.github/workflows/firebase-deploy.yml` 在推送到 `main` 时运行检查，通过后自动发布 Firestore Rules / 索引与 Hosting。面向 `main` 的 Pull Request 只运行检查，不发布。也可在 GitHub Actions 的 **Firebase deploy** 页面手动运行当前 `main`。
+
+发布前运行 lint、类型检查、单元测试、Rules / 事务测试、桌面和手机浏览器流程及 Hosting 路由检查。生产发布在新的 job 中重新构建，避免将测试用 Emulator 构建上线。缺少生产配置、检查失败或规则部署失败时停止；较旧的提交不会覆盖当前 `main` 的发布。
+
+GitHub Actions 通过 Google Workload Identity Federation 取得短期发布凭据，不使用长期服务账号私钥或 `FIREBASE_TOKEN`。构建配置与 Owner UID 从 GitHub Actions Secrets / Variables 注入，不进入 Git。首次配置、权限范围和排错见 [自动部署配置](docs/DEPLOYMENT.md)。
 
 ## 项目边界
 

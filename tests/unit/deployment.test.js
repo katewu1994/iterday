@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { productionPlan, PRODUCTION_CONFIG_FILE } from '../../scripts/prepare-production.mjs';
+import {
+  productionPlan,
+  prepareProduction,
+  PRODUCTION_CONFIG_FILE,
+} from '../../scripts/prepare-production.mjs';
 
 const { Config } = createRequire(import.meta.url)('firebase-tools/lib/config');
 // In-memory fixtures only; these are never written as application configuration.
@@ -59,6 +63,46 @@ describe('deployment preparation fails closed', () => {
       expect(config.readProjectFile(join(config.get('hosting.public'), 'index.html'))).toBe(
         '<!doctype html>',
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  it('uses injected CI values without reading a local environment file or changing canonical rules', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'iterday-ci-config-test-'));
+    try {
+      await writeFile(join(root, 'firestore.rules'), rules);
+      await writeFile(join(root, 'firebase.json'), '{"hosting":{"public":"dist"}}');
+      await writeFile(join(root, '.env.local'), 'VITE_OWNER_UID=wrong-local-owner');
+      const result = await prepareProduction({ cwd: root, env });
+      expect(result.projectId).toBe('test-target');
+      expect(await readFile(join(root, '.firebase/firestore.production.rules'), 'utf8')).toContain(
+        'return "testOwnerUid"',
+      );
+      expect(await readFile(join(root, 'firestore.rules'), 'utf8')).toBe(rules);
+      expect(await readFile(join(root, '.env.local'), 'utf8')).toBe(
+        'VITE_OWNER_UID=wrong-local-owner',
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  it('rejects incomplete CI configuration even when a complete local file exists', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'iterday-ci-missing-test-'));
+    try {
+      await writeFile(join(root, 'firestore.rules'), rules);
+      await writeFile(join(root, 'firebase.json'), '{"hosting":{"public":"dist"}}');
+      await writeFile(
+        join(root, '.env.local'),
+        Object.entries(env)
+          .map(([key, value]) => `${key}=${value}`)
+          .join('\n'),
+      );
+      await expect(prepareProduction({ cwd: root, env: {} })).rejects.toThrow('Missing');
+      await expect(readFile(join(root, PRODUCTION_CONFIG_FILE))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      // The normal local preparation path remains supported.
+      expect((await prepareProduction({ cwd: root })).projectId).toBe('test-target');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

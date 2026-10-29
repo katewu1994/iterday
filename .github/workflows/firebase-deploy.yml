@@ -1,0 +1,123 @@
+name: Firebase deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Finish an in-progress release before starting another one.
+concurrency:
+  group: firebase-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify application
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Lint, typecheck, unit tests and build
+        run: npm run check
+      - name: Rules and transaction tests
+        run: npm run test:emulator
+      - name: Install test browser
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Desktop and mobile browser tests
+        run: npm run test:e2e:build
+      - name: Hosting routes
+        run: npm run test:hosting
+
+  deploy:
+    name: Deploy production
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Skip superseded commits
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::A newer main commit exists; skipping this release.'
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.revision.outputs.current == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        if: steps.revision.outputs.current == 'true'
+      - name: Prepare Owner rules and build the production app
+        if: steps.revision.outputs.current == 'true'
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_OWNER_UID: ${{ secrets.VITE_OWNER_UID }}
+          VITE_AUTH_REDIRECT: ${{ vars.VITE_AUTH_REDIRECT }}
+        run: |
+          npm run firebase:prepare -- --ci
+          npm run build
+      - name: Authenticate with short-lived Google credentials
+        if: steps.revision.outputs.current == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Deploy Firestore rules and indexes
+        if: steps.revision.outputs.current == 'true'
+        run: >-
+          npx --no-install firebase deploy
+          --project "$FIREBASE_PROJECT_ID"
+          --config firebase.production.local.json
+          --only firestore:rules,firestore:indexes
+          --non-interactive
+      - name: Deploy Hosting
+        if: steps.revision.outputs.current == 'true'
+        run: >-
+          npx --no-install firebase deploy
+          --project "$FIREBASE_PROJECT_ID"
+          --config firebase.production.local.json
+          --only hosting
+          --message "$GITHUB_SHA"
+          --non-interactive
+      - name: Verify the published app
+        if: steps.revision.outputs.current == 'true'
+        env:
+          HOSTING_URL: https://${{ vars.FIREBASE_PROJECT_ID }}.web.app
+        run: node scripts/verify-hosting.mjs
