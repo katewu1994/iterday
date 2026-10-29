@@ -50,13 +50,13 @@ Epic 标签支持 Neutral / Blue / Teal / Sage / Lavender / Rose / Sand 七种�
 | 页面          | Focus 实现约定                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Login         | 简洁品牌区、Google 登录入口和明确的错误状态；Owner 拒绝访问时可退出                                                       |
-| Dashboard     | 顶部日期 / 标题 / New task；概览指标；主列突出 Doing 与近期活动，辅列展示 Epic 任务完成情况、本周变化和 Review 入口       |
+| Dashboard     | 顶部日期 / 标题 / New task；概览指标；主列突出 Doing 与最新状态时间分布，辅列展示 Epic 任务完成情况、本周变化和 Review 入口       |
 | Board         | Epic → Story 筛选；To Do / Doing / Done 三列；筛选共用全局顺序；卡片呈现标题、Story/Epic、优先级和截止日期                |
 | Projects      | Epic 选择、Story 列表和关联任务；创建、编辑、归档与恢复；Show archived 显示归档原因及恢复入口，Story 恢复必须选择目标状态 |
-| Daily Review  | 所选 JST 日期、基于日志的自动统计与活动；独立的 Achievements / Blockers / Notes / Tomorrow's Focus 表单                   |
-| Weekly Review | ISO 周区间与日志统计、分组和周比较；独立的 Wins / What Didn't Work / Next Week's Focus 表单                               |
+| Daily Review  | 所选 JST 日期、基于 Task 最新状态时间的自动统计；独立的 Achievements / Notes 表单                                              |
+| Weekly Review | ISO 周区间与 Task 状态时间统计、分组和周比较；独立的 Wins / What Didn't Work / Next Week's Focus 表单                               |
 
-Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across all Epics`：只统计自身 active 且 Epic 引用有效的 Story，不以 Epic 状态过滤。Overview 同时展示 To Do / Doing / Done、本周完成次数、临近/逾期任务和近期活动。完成 KPI 使用 `Completion events this week`，Review 使用 `Completion events`；明确显示事件次数，当前 Done 任务数与任务完成率另按当前可见任务计算。
+Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across all Epics`：只统计自身 active 且 Epic 引用有效的 Story，不以 Epic 状态过滤。Overview 同时展示 To Do / Doing / Done、`Latest Done this week`、临近/逾期任务和最近七天的最新状态时间分布。Review 使用 `Tasks created / Latest To Do / Latest Doing / Latest Done`；每个 Task 每种状态最多计一次，包含归档任务。再次进入状态或删除 Task 会改变过去周期的实时统计。当前 Done 任务数与任务完成率另按当前可见任务计算。
 
 ## 4. 桌面与手机
 
@@ -73,13 +73,13 @@ Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across all Epics`：只�
 - 不把演示任务、指标、日期或操作历史作为生产数据。
 - 正式页面使用 Firestore 真实数据，提供无数据引导、加载、错误与写入中状态；保存失败不得显示成功。
 - 旧页面操作遇到并发冲突时更新显示并提示 `This item changed on another device. Please try again.`；保留表单输入供用户重新操作，离线事务不显示成功。
-- Board、当前任务指标、Doing/逾期清单和关联选择器统一隐藏自身或祖先归档的对象；History/Review 保留其历史事件。Active Stories KPI 的计数不受 Epic 状态影响。Show archived 指明隐藏原因，祖先归档时引导先恢复祖先。
-- Story 恢复弹层必须选择 Backlog / Active / Paused / Completed，无默认选中项；未选择不能保存。恢复父级不自动恢复单独归档的子项，Task 恢复不显示为新的完成事件。
+- Board、当前任务指标、Doing/逾期清单和关联选择器统一隐藏自身或祖先归档的对象；状态时间和 Review 周期统计包含归档任务。Active Stories KPI 的计数不受 Epic 状态影响。Show archived 指明隐藏原因，祖先归档时引导先恢复祖先。
+- Story 恢复弹层必须选择 Backlog / Active / Paused / Completed，无默认选中项；未选择不能保存。恢复父级不自动恢复单独归档的子项，Task 恢复不刷新状态时间。
 - 筛选内拖拽改变全局列中的位置；提示 `Order is shared across filters`，清除筛选后保持该位置。仅切换状态或投放到空筛选列时追加到目标全局列末尾；排序约定见技术架构文档。
-- Activity History 独立于 Review 手写内容；任务完成率不代表学习掌握度或项目成果。
-- Projects 中每个 Epic / Story / Task 同时提供 Archive 与永久 Delete 图标，无需先归档；Show archived 中也可删除。点击先打开确认弹窗，显示对象名称及 Epic / Story / Task 数量；输入 `DELETE` 并点击 Delete permanently 才执行。删除父项会包含全部子项，Activity History 和已保存 Review 保留。加载失败、离线、冲突或范围超限时显示错误，保留确认输入，不显示成功；取消不改变数据。
+- 不提供 Activity History 或 Recorded events 列表。Task 编辑窗口显示 `Latest entry into each status · JST` 和 To Do / Doing / Done 的年月日及秒级时间；未记录显示 `Not recorded`。Projects 的归档 Task 标题可打开只读详情查看时间。Review 手写内容独立于实时统计，旧统计快照明确标为旧事件口径；任务完成率不代表学习掌握度或项目成果。
+- Projects 中每个 Epic / Story / Task 同时提供 Archive 与永久 Delete 图标，无需先归档；Show archived 中也可删除。点击先打开确认弹窗，显示对象名称及 Epic / Story / Task 数量；输入 `DELETE` 并点击 Delete permanently 才执行。删除父项会包含全部子项，Task 的状态时间随文档删除，已保存 Review 保留。加载失败、离线、冲突或范围超限时显示错误，保留确认输入，不显示成功；取消不改变数据。
 - Epic / Story / Task 编辑弹窗左下角也提供 Delete，复用相同确认流程；取消删除返回编辑并保留未保存输入，删除成功关闭编辑弹窗。新建表单不显示 Delete。
-- 状态迁移、completedAt、归档和日志原子性遵循统一的数据事务约定。
+- 状态迁移、statusChangedAt、completedAt 和归档原子性遵循统一的数据事务约定。
 - 浅/深配色属于同一视觉基线，默认跟随系统外观；不额外引入主题管理、布局切换或其他未列入 MVP 的功能。
 - localhost 的登录入口为 Continue as local owner，说明模拟 Google 身份和仅本地数据；工作区按实际连接显示 Local emulator 标识。正式 Hosting 域名上的生产版本使用真实 Google 登录。本地连接失败显示错误，不提供切换到线上数据的回退入口。
 

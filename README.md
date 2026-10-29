@@ -7,13 +7,13 @@
 - Google 登录、登录恢复与唯一 Owner UID 访问控制。
 - Epic / Story / Task 创建、编辑、归档、恢复和永久删除。
 - 三列 Kanban，支持整卡拖拽、筛选、键盘操作和移动端状态页签；Edit Task 可选择状态。
-- Overview 展示进行中任务、截止日期、当前任务完成率及活动趋势。
-- Activity History 与 Daily / Weekly Review；统计使用 `Asia/Tokyo`，一周从周一开始。
+- Overview 展示进行中任务、截止日期、当前任务完成率及最新状态时间分布。
+- 每个 Task 的 To Do / Doing / Done 最新进入时间，以及 Daily / Weekly Review；统计使用 `Asia/Tokyo`，一周从周一开始。
 - 英文界面，内容支持中文、英文和日文；浅色与深色外观跟随系统。
 
-完成次数按进入 Done 的事件计数，当前 Done 数和任务完成率按当前可见任务计算。归档只改变对象自身；恢复子项前需要恢复祖先。保存失败、离线或并发冲突时保留输入。
+每个 Task 仅保留各状态的最新进入时间，重复进入同一状态会覆盖该时间；重开后仍保留上次 Done 时间。Overview / Review 按周期内各状态的最新时间统计 Task 数（包含归档任务），同一 Task 每种状态最多计一次；再次进入状态或删除 Task 会改变过去周期的实时统计。当前 Done 数和任务完成率按当前可见任务计算。归档只改变对象自身；恢复子项前需要恢复祖先。保存失败、离线或并发冲突时保留输入。
 
-**Projects** 中的每个 Epic / Story / Task 同时提供 Archive 与 Delete；删除无需先归档，归档列表中也可直接删除。点击后先显示确认弹窗和删除数量，输入 `DELETE` 并确认后才提交；删除 Epic / Story 会一并删除其下所有 Story / Task，包括单独归档的子项，无法恢复。Activity History 与已保存的 Review 保留。超过单次原子删除上限的分组会提示先删除部分子项，不会分批静默删除。
+**Projects** 中的每个 Epic / Story / Task 同时提供 Archive 与 Delete；删除无需先归档，归档列表中也可直接删除。点击后先显示确认弹窗和删除数量，输入 `DELETE` 并确认后才提交；删除 Epic / Story 会一并删除其下所有 Story / Task，包括单独归档的子项，无法恢复。Task 的状态时间随对象删除，已保存的 Review 文本与统计快照保留。超过单次原子删除上限的分组会提示先删除部分子项，不会分批静默删除。
 
 ## 本地开发
 
@@ -115,7 +115,8 @@ GitHub Actions 通过 Google Workload Identity Federation 取得短期发布凭�
 ## 项目边界
 
 - 当前集合在客户端加载和聚合，适用于小规模个人工作区。
-- 普通应用通过事务与稳定操作 ID 保证事件重试去重。Owner 自行使用 SDK 写入时，Rules 不保证每次变更恰好有一条日志；History 不是不可篡改审计系统。
+- 普通应用通过事务与实体上的单个操作标识处理最近请求的重试，不维护操作历史。旧 `activity_logs` 停止写入；仅在旧任务缺少时间字段时读一次并提取每种状态的最新时间，已有日志不自动删除。不使用普通编辑时间推测状态时间。
+- 此版本新增 Task 字段并禁止写入旧日志；发布时先部署配套 Rules，再发布前端。旧页面的写入会被拒绝，需要刷新；本地开发同样需让 Emulator 加载新规则。
 - Firebase CLI 的开发依赖使用定向安全版本覆盖，升级工具链时需要复核并运行兼容测试，见 [测试说明](docs/TESTING.md#temporary-toolchain-override)。
 
 ## 文档

@@ -8,6 +8,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -48,6 +49,7 @@ const task = () => ({
   storyId: 's1',
   title: '中文 task',
   status: 'todo',
+  statusChangedAt: { todo: serverTimestamp(), doing: null, done: null },
   priority: 'medium',
   sortOrder: 1024,
   completedAt: null,
@@ -102,21 +104,12 @@ afterAll(async () => {
 });
 
 describe('owner boundary', () => {
-  it('allows owner reads/creates/updates/deletes and preserves history and Reviews', async () => {
+  it('allows owner reads/creates/updates/deletes and preserves saved Reviews', async () => {
     const owner = await parents();
     const batch = writeBatch(owner);
     batch.update(doc(owner, `${root}/stories/s1`), { updatedAt: serverTimestamp() });
     batch.update(doc(owner, `${root}/epics/e1`), { updatedAt: serverTimestamp() });
     batch.set(doc(owner, `${root}/tasks/t1`), task());
-    batch.set(doc(owner, `${root}/activity_logs/l1`), {
-      id: 'l1',
-      entityId: 't1',
-      type: 'task_created',
-      storyId: 's1',
-      epicId: 'e1',
-      titleSnapshot: '中文 task',
-      occurredAt: serverTimestamp(),
-    });
     await assertSucceeds(batch.commit());
     await assertSucceeds(
       updateDoc(doc(owner, `${root}/tasks/t1`), { title: 'Updated', updatedAt: serverTimestamp() }),
@@ -253,26 +246,18 @@ describe('permanent deletion permissions', () => {
         await assertFails(deleteDoc(doc(owner, path)));
     },
   );
-  it('allows active ancestry to be removed atomically while preserving the deletion event', async () => {
+  it('allows active ancestry to be removed atomically without a history write', async () => {
     const owner = await parents();
     await writeChild(doc(owner, `${root}/tasks/t1`), task());
     const batch = writeBatch(owner);
     for (const path of ['epics/e1', 'stories/s1', 'tasks/t1'])
       batch.delete(doc(owner, `${root}/${path}`));
-    batch.set(doc(owner, `${root}/activity_logs/deletion`), {
-      id: 'deletion',
-      type: 'epic_deleted',
-      entityId: 'e1',
-      epicId: 'e1',
-      titleSnapshot: epic().title,
-      occurredAt: serverTimestamp(),
-    });
     await assertSucceeds(batch.commit());
     expect((await getDoc(doc(owner, `${root}/epics/e1`))).exists()).toBe(false);
     await assertSucceeds(getDoc(doc(owner, `${root}/activity_logs/deletion`)));
     await assertFails(deleteDoc(doc(owner, `${root}/activity_logs/deletion`)));
   });
-  it('rejects invented deletion events and rolls back deletion if its log has a false snapshot', async () => {
+  it('rejects all new history writes and rolls back any accompanying deletion', async () => {
     const owner = await parents();
     const ref = doc(owner, `${root}/tasks/t1`);
     await writeChild(ref, task());
@@ -297,7 +282,8 @@ describe('permanent deletion permissions', () => {
     const valid = writeBatch(owner);
     valid.delete(ref);
     valid.set(logRef, log);
-    await assertSucceeds(valid.commit());
+    await assertFails(valid.commit());
+    expect((await getDoc(ref)).exists()).toBe(true);
   });
 });
 describe('schema and timestamp integrity', () => {
@@ -357,13 +343,19 @@ describe('schema and timestamp integrity', () => {
     await assertSucceeds(
       updateDoc(ref, {
         status: 'done',
+        'statusChangedAt.done': serverTimestamp(),
         completedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }),
     );
     await assertFails(updateDoc(ref, { status: 'doing', updatedAt: serverTimestamp() }));
     await assertSucceeds(
-      updateDoc(ref, { status: 'doing', completedAt: null, updatedAt: serverTimestamp() }),
+      updateDoc(ref, {
+        status: 'doing',
+        'statusChangedAt.doing': serverTimestamp(),
+        completedAt: null,
+        updatedAt: serverTimestamp(),
+      }),
     );
     expect((await getDoc(ref)).data()?.completedAt).toBeNull();
   });
@@ -535,6 +527,7 @@ describe('archive enforcement through the owner SDK', () => {
     await writeChild(taskRef, task());
     await updateDoc(taskRef, {
       status: 'done',
+      'statusChangedAt.done': serverTimestamp(),
       completedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -573,8 +566,97 @@ describe('archive enforcement through the owner SDK', () => {
     await assertSucceeds(updateDoc(taskRef, { archivedAt: null, updatedAt: serverTimestamp() }));
     expect((await getDoc(taskRef)).data()).toMatchObject({
       status: 'done',
+      statusChangedAt: before.statusChangedAt,
       completedAt: before.completedAt,
       sortOrder: before.sortOrder,
     });
+  });
+});
+
+describe('latest Task status timestamps', () => {
+  it('requires the initial three-slot map and rejects invented history on creation', async () => {
+    const owner = await parents();
+    const ref = doc(owner, `${root}/tasks/t1`);
+    const { statusChangedAt: _times, ...legacy } = task();
+    expect(_times.doing).toBeNull();
+    await assertFails(writeChild(ref, legacy));
+    for (const statusChangedAt of [
+      {},
+      null,
+      [],
+      'invalid',
+      { todo: serverTimestamp(), doing: serverTimestamp(), done: null },
+      { todo: Timestamp.fromMillis(1), doing: null, done: null },
+      { todo: serverTimestamp(), doing: null, done: null, extra: 'x'.repeat(10000) },
+    ])
+      await assertFails(writeChild(ref, { ...task(), statusChangedAt }));
+    await assertSucceeds(writeChild(ref, task()));
+  });
+
+  it('only updates the entered status at the server commit time and preserves other slots', async () => {
+    const owner = await parents();
+    const ref = doc(owner, `${root}/tasks/t1`);
+    await writeChild(ref, task());
+    const before = (await getDoc(ref)).data()!;
+    for (const patch of [
+      { status: 'doing' },
+      { status: 'doing', 'statusChangedAt.doing': Timestamp.fromMillis(1) },
+      { status: 'doing', 'statusChangedAt.doing': new Timestamp(9999999999, 0) },
+      { status: 'doing', 'statusChangedAt.doing': 'now' },
+      {
+        status: 'doing',
+        'statusChangedAt.doing': serverTimestamp(),
+        'statusChangedAt.todo': serverTimestamp(),
+      },
+      {
+        status: 'doing',
+        'statusChangedAt.doing': serverTimestamp(),
+        'statusChangedAt.todo': deleteField(),
+      },
+      { 'statusChangedAt.todo': serverTimestamp() },
+      { statusChangedAt: deleteField() },
+      { 'statusChangedAt.extra': serverTimestamp() },
+      { lastOperationId: 'x'.repeat(129) },
+    ]) {
+      try {
+        await assertFails(updateDoc(ref, { ...patch, updatedAt: serverTimestamp() }));
+      } catch (error) {
+        throw new Error(`Status patch unexpectedly accepted: ${JSON.stringify(patch)}`, {
+          cause: error,
+        });
+      }
+    }
+    await assertSucceeds(
+      updateDoc(ref, {
+        status: 'done',
+        completedAt: serverTimestamp(),
+        'statusChangedAt.done': serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    const done = (await getDoc(ref)).data()!;
+    expect(done.statusChangedAt.todo).toEqual(before.createdAt);
+    expect(done.statusChangedAt.done).toEqual(done.completedAt);
+    await assertSucceeds(
+      updateDoc(ref, {
+        status: 'doing',
+        completedAt: null,
+        'statusChangedAt.doing': serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    const reopened = (await getDoc(ref)).data()!;
+    expect(reopened.statusChangedAt.done).toEqual(done.completedAt);
+    expect(reopened.statusChangedAt.doing).toEqual(reopened.updatedAt);
+    await assertFails(
+      updateDoc(ref, { 'statusChangedAt.done': null, updatedAt: serverTimestamp() }),
+    );
+    await assertFails(
+      updateDoc(ref, { 'statusChangedAt.doing': serverTimestamp(), updatedAt: serverTimestamp() }),
+    );
+    await assertSucceeds(
+      updateDoc(ref, { title: 'Edited', sortOrder: 2048, updatedAt: serverTimestamp() }),
+    );
+    expect((await getDoc(ref)).data()?.statusChangedAt).toEqual(reopened.statusChangedAt);
   });
 });

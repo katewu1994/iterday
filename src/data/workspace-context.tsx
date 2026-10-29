@@ -3,7 +3,9 @@ import { collection, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 import { firebaseRuntime, checkEmulators } from '@/lib/firebase';
 import { useAuth } from '@/features/auth/auth-context';
 import { Repository } from './repository';
-import type { Workspace } from '@/domain/types';
+import { readLegacyTaskTimes } from './legacy-task-times';
+import { needsLegacyStatusTimes, resolveTaskStatusTimes } from '@/domain/task-status-times';
+import type { Task, Workspace } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { Loading, ErrorMessage } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
@@ -21,6 +23,8 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
     let failed = false;
     const unsubscribers: Unsubscribe[] = [];
     const received = new Set<string>();
+    let legacyTimes: ReturnType<typeof readLegacyTaskTimes> | undefined;
+    let taskRevision = 0;
     const timer = setTimeout(() => {
       if (active && received.size < 3)
         setError('The workspace is taking too long to connect. Check your connection and retry.');
@@ -34,13 +38,35 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
             onSnapshot(
               collection(client.db, 'users', repo.uid, name),
               { includeMetadataChanges: true },
-              (snapshot) => {
+              async (snapshot) => {
                 if (!active || failed) return;
-                if (!snapshot.metadata.fromCache) received.add(name);
-                const items = snapshot.docs.map((d) => ({
+                const revision = name === 'tasks' ? ++taskRevision : 0;
+                let items = snapshot.docs.map((d) => ({
                   ...d.data({ serverTimestamps: 'estimate' }),
                   id: d.id,
                 }));
+                if (name === 'tasks') {
+                  try {
+                    const tasks = items as Task[];
+                    if (tasks.some(needsLegacyStatusTimes)) {
+                      legacyTimes ??= readLegacyTaskTimes(repo);
+                      const times = await legacyTimes;
+                      if (!active || failed || revision !== taskRevision) return;
+                      items = tasks.map((task) => ({
+                        ...task,
+                        statusChangedAt: resolveTaskStatusTimes(task, times.get(task.id)),
+                      }));
+                    }
+                  } catch (e) {
+                    if (active && revision === taskRevision) {
+                      failed = true;
+                      clearTimeout(timer);
+                      setError(errorMessage(e));
+                    }
+                    return;
+                  }
+                }
+                if (!snapshot.metadata.fromCache) received.add(name);
                 setData((previous) => ({ ...previous, [name]: items }));
                 if (received.size === 3) {
                   clearTimeout(timer);
@@ -67,7 +93,7 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
       clearTimeout(timer);
       unsubscribers.forEach((unsubscribe) => unsubscribe());
     };
-  }, [client, repo.uid]);
+  }, [client, repo]);
   if (error && !ready)
     return (
       <>

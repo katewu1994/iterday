@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { onSnapshot } from 'firebase/firestore';
+import { onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { saveReview } from '@/data/reviews';
 import type { Review } from '@/domain/types';
 import { client, list, read, resetData } from './helpers';
 let c: Awaited<ReturnType<typeof client>>;
 const empty = { achievements: '', blockers: '', notes: '', nextFocus: '' };
-const summary = { tasksCreated: 1, movesToDoing: 1, completionEvents: 2, reopenEvents: 1 };
+const summary = { tasksCreated: 1, doing: 1, done: 2, todo: 1 };
 beforeEach(async () => {
   await resetData();
   c = await client();
@@ -14,6 +14,30 @@ afterEach(async () => {
   await c?.close();
 });
 describe('fixed-ID review upserts', () => {
+  it('replaces an old event snapshot without changing existing text or createdAt', async () => {
+    const id = 'daily_2026-10-21';
+    await setDoc(c.repo.ref('reviews', id), {
+      id,
+      type: 'daily',
+      periodKey: '2026-10-21',
+      notes: 'Keep my notes',
+      summarySnapshot: { tasksCreated: 1, completionEvents: 2, movesToDoing: 1, reopenEvents: 1 },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const baseline = await read<Review>(c.db, 'reviews', id);
+    const saved = await saveReview(
+      c.repo,
+      'daily',
+      '2026-10-21',
+      { ...empty, notes: baseline.notes! },
+      summary,
+      baseline,
+    );
+    expect(saved.notes).toBe('Keep my notes');
+    expect(saved.createdAt).toEqual(baseline.createdAt);
+    expect(saved.summarySnapshot).toEqual({ basis: 'latest-status', ...summary });
+  });
   it('returns committed text and timestamps while a live listener observes the first save', async () => {
     let unsubscribe = () => {};
     try {
@@ -58,13 +82,13 @@ describe('fixed-ID review upserts', () => {
       'daily',
       '2026-10-21',
       { ...empty, notes: first.notes!, nextFocus: 'Read one page' },
-      { ...summary, completionEvents: 3 },
+      { ...summary, done: 3 },
       first,
     );
     expect(await list(c.db, 'reviews')).toHaveLength(1);
     expect(next.createdAt.isEqual(first.createdAt)).toBe(true);
     expect(next.notes).toBe(first.notes);
-    expect(next.summarySnapshot?.completionEvents).toBe(3);
+    expect(next.summarySnapshot?.done).toBe(3);
     expect(next.nextFocus).toBe('Read one page');
     expect((await read<Review>(c.db, 'reviews', 'daily_2026-10-21')).notes).toContain('明日');
   });
@@ -113,7 +137,7 @@ describe('fixed-ID review upserts', () => {
       'daily',
       '2026-10-21',
       { ...empty, notes: 'Worked outside the app.' },
-      { tasksCreated: 0, movesToDoing: 0, completionEvents: 0, reopenEvents: 0 },
+      { tasksCreated: 0, doing: 0, done: 0, todo: 0 },
       null,
     );
     expect(await list(c.db, 'activity_logs')).toHaveLength(0);

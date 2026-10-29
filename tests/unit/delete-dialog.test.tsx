@@ -78,8 +78,8 @@ describe('permanent deletion confirmation', () => {
     await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(vi.mocked(deleteEntities).mock.calls).toEqual([
-      [repo, plan, 'stable-delete-operation'],
-      [repo, plan, 'stable-delete-operation'],
+      [repo, plan],
+      [repo, plan],
     ]);
   });
   it('keeps deletion disabled when the server cannot load the scope and allows loading to be retried', async () => {

@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { moveTask } from '@/data/task-mutations';
-import { currentMetrics, eventMetrics, logsInRange } from '@/domain/metrics';
+import { currentMetrics, taskPeriodMetrics } from '@/domain/metrics';
 import { period, todayKey } from '@/domain/dates';
-import type { ActivityLog, Task } from '@/domain/types';
+import type { Task } from '@/domain/types';
 import { client, hierarchy, list, read, resetData } from './helpers';
-it('matches the board current state while keeping completion history after archival', async () => {
+it('matches the board current state while keeping latest status timestamps after archival', async () => {
   await resetData();
   const c = await client();
   try {
@@ -15,16 +15,11 @@ it('matches the board current state while keeping completion history after archi
       current = await read<Task>(c.db, 'tasks', task.id);
     }
     const range = period('daily', todayKey());
-    const logs = logsInRange(
-      await list<ActivityLog>(c.db, 'activity_logs'),
-      range.start,
-      range.end,
-    );
-    expect(eventMetrics(logs)).toEqual({
+    expect(taskPeriodMetrics(await list<Task>(c.db, 'tasks'), range.start, range.end)).toEqual({
       tasksCreated: 1,
-      completionEvents: 2,
-      movesToDoing: 1,
-      reopenEvents: 1,
+      todo: 1,
+      doing: 1,
+      done: 1,
     });
     expect(
       currentMetrics({
@@ -41,7 +36,8 @@ it('matches the board current state while keeping completion history after archi
         tasks: await list(c.db, 'tasks'),
       }),
     ).toMatchObject({ total: 0, ratio: null });
-    expect(eventMetrics(await list<ActivityLog>(c.db, 'activity_logs')).completionEvents).toBe(2);
+    expect(taskPeriodMetrics(await list<Task>(c.db, 'tasks'), range.start, range.end).done).toBe(1);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
   } finally {
     await c.close();
   }

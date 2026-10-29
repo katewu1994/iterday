@@ -7,8 +7,7 @@ import {
   prepareDeletion,
 } from '@/data/entity-deletion';
 import { ConflictError } from '@/data/repository';
-import { eventMetrics } from '@/domain/metrics';
-import type { ActivityLog, Epic, Story, Task } from '@/domain/types';
+import type { Epic, Story, Task } from '@/domain/types';
 import { client, hierarchy, list, read, resetData } from './helpers';
 import { moveTask, saveTask } from '@/data/task-mutations';
 
@@ -25,7 +24,7 @@ const exists = async (name: string, id: string) =>
   (await getDocFromServer(c.repo.ref(name, id))).exists();
 
 describe('permanent deletion transactions', () => {
-  it('deletes an active Done Task, preserves its parents, historical completion events and saved Reviews, and deduplicates retries', async () => {
+  it('deletes an active Done Task, preserves its parents, saved Reviews, and deduplicates retries', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     await moveTask(c.repo, task, 'done', []);
     const review = c.repo.ref('reviews', 'daily_2026-10-29');
@@ -37,29 +36,19 @@ describe('permanent deletion transactions', () => {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    const before = await list<ActivityLog>(c.db, 'activity_logs');
+    const before = await list(c.db, 'activity_logs');
     const plan = await prepareDeletion(c.repo, {
       kind: 'task',
       entity: await read<Task>(c.db, 'tasks', task.id),
     });
     expect(deletionCounts(plan)).toEqual({ epic: 0, story: 0, task: 1 });
-    const op = c.repo.newId();
-    await deleteEntities(c.repo, plan, op);
-    await deleteEntities(c.repo, plan, op);
+    await deleteEntities(c.repo, plan);
+    await deleteEntities(c.repo, plan);
     expect(await exists('tasks', task.id)).toBe(false);
     expect(await exists('stories', story.id)).toBe(true);
     expect(await exists('epics', epic.id)).toBe(true);
     expect((await getDocFromServer(review)).data()?.notes).toBe('Keep my reflection');
-    const after = await list<ActivityLog>(c.db, 'activity_logs');
-    expect(after).toHaveLength(before.length + 1);
-    expect(eventMetrics(after)).toEqual(eventMetrics(before));
-    expect(after.find((log) => log.id === op)).toMatchObject({
-      type: 'task_deleted',
-      entityId: task.id,
-      storyId: story.id,
-      epicId: epic.id,
-      titleSnapshot: task.title,
-    });
+    expect(await list(c.db, 'activity_logs')).toEqual(before);
   });
   it.each([false, true])(
     'deletes every Task of a Story (archived: %s), including individually archived children, while preserving siblings',
@@ -114,9 +103,7 @@ describe('permanent deletion transactions', () => {
     expect(await list(c.db, 'stories')).toHaveLength(0);
     expect(await list(c.db, 'tasks')).toHaveLength(0);
     expect((await list<Epic>(c.db, 'epics')).map((item) => item.id)).toEqual([keep]);
-    expect(
-      (await list<ActivityLog>(c.db, 'activity_logs')).filter((log) => log.type === 'epic_deleted'),
-    ).toHaveLength(1);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
   });
   it('allows deleting a child hidden by an archived ancestor without restoring that ancestor', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
@@ -137,7 +124,7 @@ describe('permanent deletion transactions', () => {
       2048,
     );
     const op = c.repo.newId();
-    await expect(deleteEntities(c.repo, epicPlan, op)).rejects.toBeInstanceOf(ConflictError);
+    await expect(deleteEntities(c.repo, epicPlan)).rejects.toBeInstanceOf(ConflictError);
     await expect(deleteEntities(c.repo, storyPlan)).rejects.toBeInstanceOf(ConflictError);
     expect(await exists('epics', epic.id)).toBe(true);
     expect(await exists('tasks', task.id)).toBe(true);
@@ -152,7 +139,7 @@ describe('permanent deletion transactions', () => {
       ).task,
     ).toBe(2);
   });
-  it('allows one competing active deletion and never partially deletes a changed descendant set', async () => {
+  it('safely acknowledges competing deletions when the whole scope is absent and never partially deletes a changed descendant set', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     const target = { kind: 'epic' as const, entity: await read<Epic>(c.db, 'epics', epic.id) };
     const plan = await prepareDeletion(c.repo, target);
@@ -163,15 +150,11 @@ describe('permanent deletion transactions', () => {
         deleteEntities(c.repo, plan),
         deleteEntities(other.repo, otherPlan),
       ]);
-      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
       expect(await exists('epics', epic.id)).toBe(false);
       expect(await exists('stories', story.id)).toBe(false);
       expect(await exists('tasks', task.id)).toBe(false);
-      expect(
-        (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-          (log) => log.type === 'epic_deleted',
-        ),
-      ).toHaveLength(1);
+      expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     } finally {
       await other.close();
     }
@@ -255,7 +238,7 @@ describe('permanent deletion transactions', () => {
     });
     await deleteEntities(c.repo, await prepareDeletion(c.repo, { kind: 'task', entity: task }));
     const op = c.repo.newId();
-    await expect(deleteEntities(c.repo, plan, op)).rejects.toThrow('no longer exists');
+    await expect(deleteEntities(c.repo, plan)).rejects.toThrow('no longer exists');
     expect(await exists('epics', epic.id)).toBe(true);
     expect(await exists('stories', story.id)).toBe(true);
     expect(await exists('activity_logs', op)).toBe(false);

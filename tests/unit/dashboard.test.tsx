@@ -8,9 +8,6 @@ import type { Repository } from '@/data/repository';
 import type { Workspace } from '@/domain/types';
 
 vi.mock('@/data/workspace-context', () => ({ useWorkspace: vi.fn() }));
-vi.mock('@/data/use-activity', () => ({
-  useActivity: () => ({ logs: [], ready: true, error: null }),
-}));
 vi.mock('@/lib/use-today', () => ({ useToday: () => '2026-10-28' }));
 
 it('keeps the dashboard usable with invalid stored due dates and excludes them from upcoming dates', () => {
@@ -41,5 +38,6 @@ it('keeps the dashboard usable with invalid stored due dates and excludes them f
   expect(within(upcoming).queryByText('Task 0')).not.toBeInTheDocument();
   expect(within(upcoming).queryByText('Task 1')).not.toBeInTheDocument();
   expect(within(upcoming).getByText('Task 2')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Activity history' })).not.toBeInTheDocument();
   expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
 });

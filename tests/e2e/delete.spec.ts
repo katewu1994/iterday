@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { client, hierarchy, list, read, resetData } from '../integration/helpers';
-import type { ActivityLog, Epic, Task } from '../../src/domain/types';
+import type { Epic, Task } from '../../src/domain/types';
 
 test('deletes a task from its Board editor only after confirmation and preserves cancelled edits', async ({
   page,
@@ -39,16 +39,14 @@ test('deletes a task from its Board editor only after confirmation and preserves
     expect(await list(c.db, 'tasks')).toHaveLength(0);
     expect(await list(c.db, 'epics')).toHaveLength(1);
     expect(await list(c.db, 'stories')).toHaveLength(1);
-    const logs = await list<ActivityLog>(c.db, 'activity_logs');
-    expect(logs.filter((log) => log.type === 'task_deleted')).toHaveLength(1);
-    expect(logs.find((log) => log.type === 'task_deleted')?.titleSnapshot).toBe(task.title);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
   } finally {
     await c.close();
   }
 });
 
 for (const archived of [false, true]) {
-  test(`confirms ${archived ? 'archived' : 'active'} cascade deletion, supports cancellation and offline retry, and preserves History`, async ({
+  test(`confirms ${archived ? 'archived' : 'active'} cascade deletion, supports cancellation and offline retry, and creates no history`, async ({
     page,
     context,
   }) => {
@@ -120,13 +118,7 @@ for (const archived of [false, true]) {
       expect(await list<Epic>(c.db, 'epics')).toHaveLength(0);
       expect(await list(c.db, 'stories')).toHaveLength(0);
       expect(await list(c.db, 'tasks')).toHaveLength(0);
-      const logs = await list<ActivityLog>(c.db, 'activity_logs');
-      expect(logs.filter((log) => log.type === 'epic_deleted')).toHaveLength(1);
-      expect(logs.some((log) => log.type === 'task_created' && log.entityId === task.id)).toBe(
-        true,
-      );
-      await page.getByRole('link', { name: 'Overview', exact: true }).click();
-      await expect(page.getByText('Epic deleted', { exact: true })).toBeVisible();
+      expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     } finally {
       await context.setOffline(false);
       await c.close();

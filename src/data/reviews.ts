@@ -2,7 +2,7 @@ import { serverTimestamp } from 'firebase/firestore';
 import { z } from 'zod';
 import { ConflictError, Repository, runTransaction } from './repository';
 import { period } from '@/domain/dates';
-import type { EventMetrics } from '@/domain/metrics';
+import type { TaskPeriodMetrics } from '@/domain/metrics';
 import type { Review } from '@/domain/types';
 export const reviewSchema = z.object({
   achievements: z.string().max(20000, 'Use 20,000 characters or fewer.'),
@@ -16,7 +16,7 @@ export async function saveReview(
   type: Review['type'],
   date: string,
   text: ReviewText,
-  summary: EventMetrics,
+  summary: TaskPeriodMetrics,
   baseline: Review | null,
 ) {
   const range = period(type, date);
@@ -37,11 +37,23 @@ export async function saveReview(
         type,
         periodKey: range.periodKey,
         ...fields,
-        summarySnapshot: { ...summary },
+        summarySnapshot: { basis: 'latest-status', ...summary },
         createdAt: current?.createdAt ?? serverTimestamp(),
         updatedAt: serverTimestamp(),
       },
-      { merge: true },
+      // Replace the summary map so an older event-based snapshot cannot retain
+      // stale metric keys. Handwritten text and createdAt remain independent.
+      {
+        mergeFields: [
+          'id',
+          'type',
+          'periodKey',
+          ...Object.keys(fields),
+          'summarySnapshot',
+          'createdAt',
+          'updatedAt',
+        ],
+      },
     );
   });
   // Read directly through a server transaction. A listener-backed read can still

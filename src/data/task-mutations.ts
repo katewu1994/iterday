@@ -29,7 +29,7 @@ export async function saveTask(
   globalColumn: Task[],
   op = repo.newId(),
 ) {
-  if (target === baseline.status) return repo.editTask(baseline, input);
+  if (target === baseline.status) return repo.editTask(baseline, input, op);
   return mutateTask(repo, baseline, target, globalColumn, {}, op, cleanTaskInput(input));
 }
 
@@ -57,9 +57,11 @@ async function mutateTask(
       'This reorder spans too many Stories for a single safe write. Choose a different insertion point.',
     );
   await runTransaction(repo.db, async (tx) => {
-    if (changingStatus && (await repo.logged(tx, op, 'task_status_changed', baseline.id, target))) {
+    const current = await repo.read<Task>(tx, repo.ref('tasks', baseline.id));
+    if (current.lastOperationId === `move:${op}`) {
+      if (current.status !== target || current.archivedAt) throw new ConflictError();
       if (fields) {
-        const saved = await repo.read<Task>(tx, repo.ref('tasks', baseline.id));
+        const saved = current;
         if (
           saved.status !== target ||
           saved.archivedAt ||
@@ -73,7 +75,6 @@ async function mutateTask(
       }
       return;
     }
-    const current = await repo.read<Task>(tx, repo.ref('tasks', baseline.id));
     assertBaseline(current, baseline);
     if (current.archivedAt) throw new Error('Restore the task before moving it.');
     const oldParents = await repo.taskParents(tx, current.storyId);
@@ -94,22 +95,20 @@ async function mutateTask(
       const isMoving = update.task.id === baseline.id;
       tx.update(repo.ref('tasks', update.task.id), {
         ...(isMoving ? fields : {}),
+        ...(isMoving ? { lastOperationId: `move:${op}` } : {}),
         sortOrder: update.sortOrder,
         updatedAt: serverTimestamp(),
         ...(isMoving && changingStatus
-          ? { status: target, completedAt: target === 'done' ? serverTimestamp() : null }
+          ? {
+              status: target,
+              completedAt: target === 'done' ? serverTimestamp() : null,
+              [`statusChangedAt.${target}`]: serverTimestamp(),
+              ...(target !== 'done' && !current.statusChangedAt?.done && current.completedAt
+                ? { 'statusChangedAt.done': current.completedAt }
+                : {}),
+            }
           : {}),
       });
     }
-    if (changingStatus)
-      repo.log(tx, op, {
-        type: 'task_status_changed',
-        entityId: current.id,
-        storyId: parents.story.id,
-        epicId: parents.epic.id,
-        titleSnapshot: fields?.title ?? current.title,
-        fromStatus: current.status,
-        toStatus: target,
-      });
   });
 }

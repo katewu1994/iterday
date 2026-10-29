@@ -12,32 +12,25 @@ import {
   Plus,
 } from 'lucide-react';
 import { useWorkspace } from '@/data/workspace-context';
-import { useActivity } from '@/data/use-activity';
 import { useToday } from '@/lib/use-today';
-import { currentMetrics, eventMetrics, logsInRange } from '@/domain/metrics';
+import { currentMetrics, taskPeriodMetrics } from '@/domain/metrics';
 import { displayDate, period, shiftDate } from '@/domain/dates';
 import { isCalendarDate } from '@/domain/validation';
 import { taskParents, visibleStories, visibleTasks } from '@/domain/selectors';
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorMessage, Loading } from '@/components/feedback';
-import { ActivityList } from '@/components/activity-list';
+import { EmptyState } from '@/components/feedback';
 import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
 import type { Task } from '@/domain/types';
 
 export default function DashboardPage() {
   const { data } = useWorkspace();
   const today = useToday();
-  const [days, setDays] = useState(7);
-  const [shown, setShown] = useState(12);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const current = currentMetrics(data);
   const tasks = visibleTasks(data);
   const stories = visibleStories(data);
-  const start = period('daily', shiftDate(today, -Math.max(days - 1, 6))).start;
-  const end = period('daily', today).end;
-  const activity = useActivity(start, end);
   const week = period('weekly', today);
-  const weekly = eventMetrics(logsInRange(activity.logs, week.start, week.end));
+  const weekly = taskPeriodMetrics(data.tasks, week.start, week.end);
   const doing = tasks.filter((t) => t.status === 'doing');
   const due = tasks
     .filter(
@@ -47,9 +40,9 @@ export default function DashboardPage() {
   const chart = Array.from({ length: 7 }, (_, i) => {
     const key = shiftDate(today, i - 6);
     const range = period('daily', key);
-    return { key, metrics: eventMetrics(logsInRange(activity.logs, range.start, range.end)) };
+    return { key, metrics: taskPeriodMetrics(data.tasks, range.start, range.end) };
   });
-  const max = Math.max(1, ...chart.map((d) => d.metrics.completionEvents + d.metrics.movesToDoing));
+  const max = Math.max(1, ...chart.map((d) => d.metrics.done + d.metrics.doing));
   function taskRow(task: Task) {
     const { story, epic } = taskParents(task, data);
     return (
@@ -101,7 +94,6 @@ export default function DashboardPage() {
           {stories.length ? 'New Task' : 'New Epic'}
         </Button>
       </header>
-      {activity.error && <ErrorMessage>{activity.error}</ErrorMessage>}
       <div className="kpi-grid">
         <div className="kpi">
           <span className="kpi-label">
@@ -122,12 +114,10 @@ export default function DashboardPage() {
         <div className="kpi">
           <span className="kpi-label">
             <CheckCheck size={16} />
-            Completion events this week
+            Latest Done this week
           </span>
-          <strong>{activity.ready ? weekly.completionEvents : '—'}</strong>
-          <small>
-            {activity.ready ? 'Every move into Done counts' : 'Loading activity history…'}
-          </small>
+          <strong>{weekly.done}</strong>
+          <small>Each Task’s latest Done time</small>
         </div>
         <div className="kpi">
           <span className="kpi-label">
@@ -181,52 +171,49 @@ export default function DashboardPage() {
         <section className="panel">
           <div className="panel-title">
             <h2>The last 7 days</h2>
-            <span className="badge">Activity events</span>
+            <span className="badge">Latest status times</span>
           </div>
-          {!activity.ready ? (
-            <Loading label={activity.error ? 'Activity unavailable' : 'Loading activity…'} />
-          ) : (
-            <>
-              <div
-                className="activity-chart"
-                role="img"
-                aria-label={chart
-                  .map(
-                    (d) =>
-                      `${d.key}: ${d.metrics.completionEvents} completions, ${d.metrics.movesToDoing} moves to Doing`,
-                  )
-                  .join('; ')}
-              >
-                {chart.map((d) => (
-                  <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
-                    <div className="bar-track">
-                      <div
-                        className="bar-doing"
-                        style={{ height: `${(d.metrics.movesToDoing / max) * 100}%` }}
-                      />
-                      <div
-                        className="bar-done"
-                        style={{ height: `${(d.metrics.completionEvents / max) * 100}%` }}
-                      />
-                    </div>
-                    <span>{displayDate(d.key, 'EEE')}</span>
-                    <small>{d.metrics.completionEvents + d.metrics.movesToDoing}</small>
+          <>
+            <div
+              className="activity-chart"
+              role="img"
+              aria-label={chart
+                .map(
+                  (d) => `${d.key}: ${d.metrics.done} latest Done, ${d.metrics.doing} latest Doing`,
+                )
+                .join('; ')}
+            >
+              {chart.map((d) => (
+                <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
+                  <div className="bar-track">
+                    <div
+                      className="bar-doing"
+                      style={{ height: `${(d.metrics.doing / max) * 100}%` }}
+                    />
+                    <div
+                      className="bar-done"
+                      style={{ height: `${(d.metrics.done / max) * 100}%` }}
+                    />
                   </div>
-                ))}
-              </div>
-              <div className="chart-legend">
-                <span>
-                  <i className="legend-done" />
-                  Completion events
-                </span>
-                <span>
-                  <i className="legend-doing" />
-                  Moves to Doing
-                </span>
-              </div>
-              {!activity.logs.length && <p className="chart-note">No activity recorded.</p>}
-            </>
-          )}
+                  <span>{displayDate(d.key, 'EEE')}</span>
+                  <small>{d.metrics.done + d.metrics.doing}</small>
+                </div>
+              ))}
+            </div>
+            <div className="chart-legend">
+              <span>
+                <i className="legend-done" />
+                Latest Done
+              </span>
+              <span>
+                <i className="legend-doing" />
+                Latest Doing
+              </span>
+            </div>
+            <p className="chart-note">
+              One latest time per Task and status, including archived Tasks.
+            </p>
+          </>
         </section>
       </div>
       <div className="dashboard-grid secondary-grid">
@@ -297,43 +284,6 @@ export default function DashboardPage() {
           })}
         {!data.epics.some((epic) => epic.status === 'active') && (
           <p className="small-empty">No projects to show.</p>
-        )}
-      </section>
-      <section className="panel history-panel">
-        <div className="panel-title">
-          <h2>Activity history</h2>
-          <select
-            aria-label="Activity history range"
-            className="filter-select"
-            value={days}
-            onChange={(e) => {
-              setDays(Number(e.target.value));
-              setShown(12);
-            }}
-          >
-            {[7, 30, 90].map((d) => (
-              <option key={d} value={d}>
-                Last {d} days
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="panel-subtitle">
-          A record of what changed, including archived work. All times JST.
-        </p>
-        {activity.error ? (
-          <ErrorMessage>{activity.error}</ErrorMessage>
-        ) : activity.ready ? (
-          <>
-            <ActivityList logs={activity.logs.slice(0, shown)} />
-            {activity.logs.length > shown && (
-              <Button variant="ghost" onClick={() => setShown((v) => v + 20)}>
-                Show more activity
-              </Button>
-            )}
-          </>
-        ) : (
-          <Loading label="Loading history…" />
         )}
       </section>
       {editor && <EntityEditor target={editor} onClose={() => setEditor(null)} />}

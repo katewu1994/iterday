@@ -8,8 +8,6 @@ import {
   type Transaction,
 } from 'firebase/firestore';
 import type {
-  ActivityLog,
-  ActivityType,
   AnyEntity,
   Epic,
   EpicTagColor,
@@ -86,7 +84,7 @@ export class Repository {
     return doc(this.db, 'users', this.uid, collectionName, id);
   }
   newId() {
-    return doc(collection(this.db, 'users', this.uid, 'activity_logs')).id;
+    return doc(collection(this.db, 'users', this.uid, 'tasks')).id;
   }
   async read<T>(tx: Transaction, ref: DocumentReference): Promise<T> {
     const snap = await tx.get(ref);
@@ -117,29 +115,6 @@ export class Repository {
       const [collectionName, id] = path.split('/');
       tx.update(this.ref(collectionName, id), { updatedAt: serverTimestamp() });
     }
-  }
-  async logged(
-    tx: Transaction,
-    op: string,
-    type: ActivityType,
-    entityId: string,
-    toStatus?: string,
-  ) {
-    const prior = await tx.get(this.ref('activity_logs', op));
-    if (!prior.exists()) return false;
-    const log = prior.data();
-    if (
-      log.type !== type ||
-      log.entityId !== entityId ||
-      (toStatus !== undefined && log.toStatus !== toStatus)
-    )
-      throw new Error(
-        'This operation ID was already used for a different change. Reopen the form.',
-      );
-    return true;
-  }
-  log(tx: Transaction, op: string, values: Omit<ActivityLog, 'id' | 'occurredAt'>) {
-    tx.set(this.ref('activity_logs', op), { ...values, id: op, occurredAt: serverTimestamp() });
   }
   async createEpic(input: EpicInput, sortOrder: number, op = this.newId()) {
     const fields = {
@@ -195,18 +170,19 @@ export class Repository {
     const fields = clean(input);
     const ref = this.ref('stories', op);
     await runTransaction(this.db, async (tx) => {
-      if (await this.logged(tx, op, 'story_created', op)) {
-        const existing = await this.read<Story>(tx, ref);
+      const prior = await tx.get(ref);
+      if (prior.exists()) {
+        const existing = prior.data() as Story;
         if (
           existing.title !== fields.title ||
           existing.description !== fields.description ||
-          existing.epicId !== input.epicId
+          existing.epicId !== input.epicId ||
+          existing.status !== input.status
         )
           throw new ConflictError();
         return;
       }
       const epic = await this.epicParent(tx, input.epicId);
-      if ((await tx.get(ref)).exists()) throw new ConflictError();
       this.touchParents(tx, [{ epic }]);
       tx.set(ref, {
         id: op,
@@ -215,13 +191,6 @@ export class Repository {
         status: input.status,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-      this.log(tx, op, {
-        type: 'story_created',
-        entityId: op,
-        storyId: op,
-        epicId: input.epicId,
-        titleSnapshot: fields.title,
       });
     });
     return op;
@@ -250,22 +219,16 @@ export class Repository {
   }
   async setStoryStatus(baseline: Story, status: StoryStatus, op = this.newId()) {
     await runTransaction(this.db, async (tx) => {
-      if (await this.logged(tx, op, 'story_status_changed', baseline.id, status)) return;
       const ref = this.ref('stories', baseline.id);
       const current = await this.read<Story>(tx, ref);
+      if (current.lastOperationId === `status:${op}`) {
+        if (current.status !== status) throw new ConflictError();
+        return;
+      }
       assertBaseline(current, baseline);
       await this.epicParent(tx, current.epicId);
       if (current.status === status) return;
-      tx.update(ref, { status, updatedAt: serverTimestamp() });
-      this.log(tx, op, {
-        type: 'story_status_changed',
-        entityId: current.id,
-        storyId: current.id,
-        epicId: current.epicId,
-        titleSnapshot: current.title,
-        fromStatus: current.status,
-        toStatus: status,
-      });
+      tx.update(ref, { status, lastOperationId: `status:${op}`, updatedAt: serverTimestamp() });
     });
   }
   async createTask(input: TaskInput, sortOrder: number, op = this.newId()) {
@@ -273,8 +236,9 @@ export class Repository {
     const dueDate = dateSchema.parse(input.dueDate ?? '') || null;
     const ref = this.ref('tasks', op);
     await runTransaction(this.db, async (tx) => {
-      if (await this.logged(tx, op, 'task_created', op)) {
-        const existing = await this.read<Task>(tx, ref);
+      const prior = await tx.get(ref);
+      if (prior.exists()) {
+        const existing = prior.data() as Task;
         if (
           existing.title !== fields.title ||
           existing.description !== fields.description ||
@@ -287,7 +251,6 @@ export class Repository {
       }
       const parents = await this.taskParents(tx, input.storyId);
       const { story } = parents;
-      if ((await tx.get(ref)).exists()) throw new ConflictError();
       this.touchParents(tx, [parents]);
       tx.set(ref, {
         id: op,
@@ -296,27 +259,30 @@ export class Repository {
         priority: input.priority,
         dueDate,
         status: 'todo',
+        statusChangedAt: { todo: serverTimestamp(), doing: null, done: null },
         sortOrder,
         completedAt: null,
         archivedAt: null,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      this.log(tx, op, {
-        type: 'task_created',
-        entityId: op,
-        storyId: story.id,
-        epicId: story.epicId,
-        titleSnapshot: fields.title,
-      });
     });
     return op;
   }
-  async editTask(baseline: Task, input: TaskInput) {
+  async editTask(baseline: Task, input: TaskInput, op = this.newId()) {
     const fields = cleanTaskInput(input);
     await runTransaction(this.db, async (tx) => {
       const ref = this.ref('tasks', baseline.id);
       const current = await this.read<Task>(tx, ref);
+      if (current.lastOperationId === `edit:${op}`) {
+        if (
+          current.status !== baseline.status ||
+          current.archivedAt ||
+          Object.entries(fields).some(([key, value]) => current[key as keyof Task] !== value)
+        )
+          throw new ConflictError();
+        return;
+      }
       assertBaseline(current, baseline);
       if (current.archivedAt) throw new Error('Restore this task before editing.');
       const parents = await this.taskParents(tx, current.storyId);
@@ -326,30 +292,27 @@ export class Repository {
       }
       tx.update(ref, {
         ...fields,
+        lastOperationId: `edit:${op}`,
         updatedAt: serverTimestamp(),
       });
     });
   }
   async archiveTask(baseline: Task, archived: boolean, op = this.newId()) {
     await runTransaction(this.db, async (tx) => {
-      if (archived && (await this.logged(tx, op, 'task_archived', baseline.id))) return;
       const ref = this.ref('tasks', baseline.id);
       const current = await this.read<Task>(tx, ref);
+      if (current.lastOperationId === `archive:${op}`) {
+        if (!!current.archivedAt !== archived) throw new ConflictError();
+        return;
+      }
       assertBaseline(current, baseline);
-      const { story } = await this.taskParents(tx, current.storyId);
+      await this.taskParents(tx, current.storyId);
       if (!!current.archivedAt === archived) return;
       tx.update(ref, {
         archivedAt: archived ? serverTimestamp() : null,
+        lastOperationId: `archive:${op}`,
         updatedAt: serverTimestamp(),
       });
-      if (archived)
-        this.log(tx, op, {
-          type: 'task_archived',
-          entityId: current.id,
-          storyId: story.id,
-          epicId: story.epicId,
-          titleSnapshot: current.title,
-        });
     });
   }
 }

@@ -113,16 +113,16 @@ export async function prepareDeletion(
   return { target: root, entries, ancestors };
 }
 
-export async function deleteEntities(
-  repo: Repository,
-  plan: DeletionPlan,
-  operation = repo.newId(),
-) {
+export async function deleteEntities(repo: Repository, plan: DeletionPlan) {
   requireOnline();
   assertBounds(plan.entries);
-  const type = `${plan.target.kind}_deleted` as const;
   await runTransaction(repo.db, async (tx) => {
-    if (await repo.logged(tx, operation, type, plan.target.entity.id)) return;
+    const snapshots = await Promise.all(
+      plan.entries.map((entry) => tx.get(repo.ref(collections[entry.kind], entry.entity.id))),
+    );
+    // No tombstones or history: a completely absent confirmed scope is already deleted.
+    // A partially deleted scope still conflicts and must never widen the deletion.
+    if (snapshots.every((snapshot) => !snapshot.exists())) return;
     const current = await Promise.all(
       [...plan.entries, ...plan.ancestors].map(async (entry) => {
         const entity = await repo.read<AnyEntity>(
@@ -166,14 +166,5 @@ export async function deleteEntities(
     }
     if (!epicId) throw new ConflictError();
     for (const entry of plan.entries) tx.delete(repo.ref(collections[entry.kind], entry.entity.id));
-    repo.log(tx, operation, {
-      type,
-      entityId: root.entity.id,
-      epicId,
-      ...(root.kind === 'epic'
-        ? {}
-        : { storyId: root.kind === 'story' ? root.entity.id : (root.entity as Task).storyId }),
-      titleSnapshot: root.entity.title,
-    });
   });
 }

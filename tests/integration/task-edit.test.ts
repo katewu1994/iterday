@@ -4,7 +4,7 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/
 import { serverTimestamp, updateDoc, type Firestore } from 'firebase/firestore';
 import { ConflictError, Repository, type TaskInput } from '@/data/repository';
 import { moveTask, saveTask } from '@/data/task-mutations';
-import type { ActivityLog, Task } from '@/domain/types';
+import type { Task } from '@/domain/types';
 import { hierarchy, list, read } from './helpers';
 
 let env: RulesTestEnvironment;
@@ -31,13 +31,8 @@ beforeEach(async () => {
   );
 });
 afterAll(async () => env?.cleanup());
-const statusLogs = async () =>
-  (await list<ActivityLog>(repo.db, 'activity_logs')).filter(
-    (log) => log.type === 'task_status_changed',
-  );
-
 describe('editing task fields and status atomically', () => {
-  it('saves all fields and a new parent with completion, logging the new title and ancestry', async () => {
+  it('saves all fields and a new parent with completion, preserving earlier status times', async () => {
     const { task } = await hierarchy(repo);
     const destination = await hierarchy(repo);
     await moveTask(repo, destination.task, 'done', []);
@@ -61,14 +56,9 @@ describe('editing task fields and status atomically', () => {
     });
     expect(saved.sortOrder).toBeGreaterThan(neighbor.sortOrder);
     expect(saved.completedAt?.isEqual(saved.updatedAt)).toBe(true);
-    expect((await statusLogs()).find((log) => log.entityId === task.id)).toMatchObject({
-      titleSnapshot: 'Updated task',
-      storyId: destination.story.id,
-      epicId: destination.epic.id,
-      fromStatus: 'todo',
-      toStatus: 'done',
-      occurredAt: saved.completedAt,
-    });
+    expect(saved.statusChangedAt?.done?.isEqual(saved.completedAt!)).toBe(true);
+    expect(saved.statusChangedAt?.todo?.isEqual(task.createdAt)).toBe(true);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
   });
 
   it('preserves completion time and rank when status is unchanged, and clears time when reopened', async () => {
@@ -79,14 +69,15 @@ describe('editing task fields and status atomically', () => {
     const edited = await read<Task>(repo.db, 'tasks', task.id);
     expect(edited.completedAt?.isEqual(done.completedAt!)).toBe(true);
     expect(edited.sortOrder).toBe(done.sortOrder);
-    expect(await statusLogs()).toHaveLength(1);
+    expect(edited.statusChangedAt).toEqual(done.statusChangedAt);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
     await saveTask(repo, edited, { ...edited, title: 'Try again' }, 'doing', []);
     expect(await read<Task>(repo.db, 'tasks', task.id)).toMatchObject({
       title: 'Try again',
       status: 'doing',
       completedAt: null,
     });
-    expect(await statusLogs()).toHaveLength(2);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
   });
 
   it('deduplicates the same save and refuses a changed payload using the committed operation', async () => {
@@ -102,7 +93,7 @@ describe('editing task fields and status atomically', () => {
     await expect(
       saveTask(repo, task, { ...input, title: 'Changed retry' }, 'done', [], op),
     ).rejects.toBeInstanceOf(ConflictError);
-    expect(await statusLogs()).toHaveLength(1);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
   });
 
   it('rejects stale fields and stale target neighbors without partially applying the form', async () => {
@@ -126,7 +117,9 @@ describe('editing task fields and status atomically', () => {
       title: 'Newer title',
       status: 'todo',
     });
-    expect((await statusLogs()).filter((log) => log.entityId === task.id)).toHaveLength(0);
+    expect((await read<Task>(repo.db, 'tasks', task.id)).statusChangedAt).toEqual(
+      task.statusChangedAt,
+    );
   });
 
   it.each(['original', 'destination'])(
@@ -154,11 +147,11 @@ describe('editing task fields and status atomically', () => {
         status: 'todo',
         completedAt: null,
       });
-      expect(await statusLogs()).toHaveLength(0);
+      expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
     },
   );
 
-  it('a Rules rejection commits neither the edited fields nor the status event', async () => {
+  it('a Rules rejection commits neither the edited fields nor the status time', async () => {
     const { task } = await hierarchy(repo);
     await expect(
       saveTask(
@@ -179,10 +172,10 @@ describe('editing task fields and status atomically', () => {
       status: 'todo',
       completedAt: null,
     });
-    expect(await statusLogs()).toHaveLength(0);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
   });
 
-  it('allows only one competing edit and keeps the winning fields and log consistent', async () => {
+  it('allows only one competing edit and keeps the winning fields and status time consistent', async () => {
     const { task } = await hierarchy(repo);
     const second = new Repository(
       env.authenticatedContext('demo-owner').firestore() as unknown as Firestore,
@@ -194,8 +187,8 @@ describe('editing task fields and status atomically', () => {
     ]);
     expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const saved = await read<Task>(repo.db, 'tasks', task.id);
-    const logs = await statusLogs();
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ titleSnapshot: saved.title, toStatus: saved.status });
+    expect(saved.statusChangedAt?.[saved.status]?.isEqual(saved.updatedAt)).toBe(true);
+    expect(Object.values(saved.statusChangedAt!).filter(Boolean)).toHaveLength(2);
+    expect(await list(repo.db, 'activity_logs')).toHaveLength(0);
   });
 });

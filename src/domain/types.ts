@@ -36,7 +36,9 @@ export interface Epic extends Entity {
 export interface Story extends Entity {
   epicId: string;
   status: StoryStatus;
+  lastOperationId?: string;
 }
+export type TaskStatusTimes = Partial<Record<TaskStatus, Timestamp | null>>;
 export interface Task extends Entity {
   storyId: string;
   status: TaskStatus;
@@ -45,7 +47,10 @@ export interface Task extends Entity {
   sortOrder: number;
   completedAt?: Timestamp | null;
   archivedAt?: Timestamp | null;
+  statusChangedAt?: TaskStatusTimes;
+  lastOperationId?: string;
 }
+// Read-only compatibility with records written before per-task status timestamps.
 export type ActivityType =
   | 'task_created'
   | 'task_status_changed'

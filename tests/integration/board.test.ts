@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { serverTimestamp, updateDoc } from 'firebase/firestore';
 import { moveTask } from '@/data/task-mutations';
 import { compareOrder } from '@/domain/selectors';
-import type { ActivityLog, Epic, Task } from '@/domain/types';
+import type { Epic, Task } from '@/domain/types';
 import { client, hierarchy, list, read, resetData } from './helpers';
 let c: Awaited<ReturnType<typeof client>>;
 beforeEach(async () => {
@@ -13,13 +13,18 @@ afterEach(async () => {
   await c?.close();
 });
 describe('atomic board mutations', () => {
-  it('sets and clears completion time, retains event history and deduplicates retries', async () => {
+  it('sets and clears completion time, retains only latest status timestamps and deduplicates retries', async () => {
     const { task } = await hierarchy(c.repo);
     let current = task;
     const op = c.repo.newId();
     await moveTask(c.repo, current, 'doing', [], {}, op);
+    const committed = await read<Task>(c.db, 'tasks', task.id);
     await moveTask(c.repo, current, 'doing', [], {}, op);
     current = await read<Task>(c.db, 'tasks', task.id);
+    expect(current.updatedAt).toEqual(committed.updatedAt);
+    expect(current.statusChangedAt).toEqual(committed.statusChangedAt);
+    const firstDoing = current.statusChangedAt?.doing;
+    expect(firstDoing?.isEqual(current.updatedAt)).toBe(true);
     await moveTask(c.repo, current, 'done', []);
     const done = await read<Task>(c.db, 'tasks', task.id);
     expect(done.completedAt).not.toBeNull();
@@ -31,12 +36,12 @@ describe('atomic board mutations', () => {
     current = await read<Task>(c.db, 'tasks', task.id);
     expect(current.completedAt).toBeNull();
     await moveTask(c.repo, current, 'done', []);
-    const logs = (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-      (l) => l.type === 'task_status_changed',
-    );
-    expect(logs).toHaveLength(4);
-    expect(logs.filter((l) => l.toStatus === 'done')).toHaveLength(2);
-    expect(logs.filter((l) => l.fromStatus === 'done')).toHaveLength(1);
+    const again = await read<Task>(c.db, 'tasks', task.id);
+    expect(again.statusChangedAt?.todo?.isEqual(task.createdAt)).toBe(true);
+    expect(again.statusChangedAt?.doing?.isEqual(current.updatedAt)).toBe(true);
+    expect(again.statusChangedAt?.done?.isEqual(again.completedAt!)).toBe(true);
+    expect(again.statusChangedAt!.done!.valueOf() > done.completedAt!.valueOf()).toBe(true);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     await c.repo.archiveTask(await read<Task>(c.db, 'tasks', task.id), true);
     const archived = await read<Task>(c.db, 'tasks', task.id);
     const count = (await list(c.db, 'activity_logs')).length;
@@ -45,8 +50,11 @@ describe('atomic board mutations', () => {
       (await read<Task>(c.db, 'tasks', task.id)).completedAt?.isEqual(archived.completedAt!),
     ).toBe(true);
     expect(await list(c.db, 'activity_logs')).toHaveLength(count);
+    expect((await read<Task>(c.db, 'tasks', task.id)).statusChangedAt).toEqual(
+      archived.statusChangedAt,
+    );
   });
-  it('allows only one competing stale move and emits exactly one matching log', async () => {
+  it('allows only one competing stale move and records only the winning status time', async () => {
     const { task } = await hierarchy(c.repo);
     const second = await client();
     try {
@@ -55,16 +63,15 @@ describe('atomic board mutations', () => {
         moveTask(second.repo, task, 'done', []),
       ]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-      expect(
-        (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-          (l) => l.type === 'task_status_changed',
-        ),
-      ).toHaveLength(1);
+      const winner = await read<Task>(c.db, 'tasks', task.id);
+      expect(winner.statusChangedAt?.[winner.status]?.isEqual(winner.updatedAt)).toBe(true);
+      expect(Object.values(winner.statusChangedAt!).filter(Boolean)).toHaveLength(2);
+      expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     } finally {
       await second.close();
     }
   });
-  it('preserves global order under a filter, and pure reorder creates no log', async () => {
+  it('preserves global order under a filter, and pure reorder preserves status times', async () => {
     const { task, story } = await hierarchy(c.repo);
     const bId = await c.repo.createTask({ title: 'B1', storyId: story.id, priority: 'low' }, 2048);
     const aId = await c.repo.createTask({ title: 'A2', storyId: story.id, priority: 'low' }, 3072);
@@ -79,6 +86,7 @@ describe('atomic board mutations', () => {
     ]);
     expect(await list(c.db, 'activity_logs')).toHaveLength(logs.length);
     const current = await read<Task>(c.db, 'tasks', aId);
+    expect(current.statusChangedAt).toEqual(a2.statusChangedAt);
     await moveTask(c.repo, current, 'done', []);
     const b = await read<Task>(c.db, 'tasks', bId);
     await moveTask(c.repo, b, 'done', [await read<Task>(c.db, 'tasks', aId)]);
@@ -101,13 +109,9 @@ describe('atomic board mutations', () => {
     await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), true);
     await expect(moveTask(c.repo, task, 'done', [])).rejects.toThrow('Restore the Epic');
     expect((await read<Task>(c.db, 'tasks', task.id)).status).toBe('todo');
-    expect(
-      (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-        (l) => l.type === 'task_status_changed',
-      ),
-    ).toHaveLength(0);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
   });
-  it('repairs colliding ranks in one transaction with no fake status event', async () => {
+  it('repairs colliding ranks in one transaction with unchanged status times', async () => {
     const { task, story } = await hierarchy(c.repo);
     const ids = await Promise.all([
       c.repo.createTask({ title: 'Equal', storyId: story.id, priority: 'low' }, 1024),
@@ -123,7 +127,7 @@ describe('atomic board mutations', () => {
     expect(new Set(result.map((t) => t.sortOrder)).size).toBe(3);
     expect((await read<Task>(c.db, 'tasks', task.id)).status).toBe('todo');
   });
-  it('keeps simultaneous same-gap moves deterministic without losing either event', async () => {
+  it('keeps simultaneous same-gap moves deterministic with each Task’s status time', async () => {
     const { task, story } = await hierarchy(c.repo);
     const id = await c.repo.createTask(
       { title: 'Concurrent second', storyId: story.id, priority: 'low' },
@@ -139,11 +143,7 @@ describe('atomic board mutations', () => {
       const tasks = (await list<Task>(c.db, 'tasks')).sort(compareOrder);
       expect(tasks.every((t) => t.status === 'doing' && t.sortOrder === 1024)).toBe(true);
       expect(tasks.map((t) => t.id)).toEqual([task.id, id].sort());
-      expect(
-        (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-          (l) => l.type === 'task_status_changed',
-        ),
-      ).toHaveLength(2);
+      expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     } finally {
       await second.close();
     }
@@ -162,10 +162,6 @@ describe('atomic board mutations', () => {
     expect(result.every((t) => t.status === 'doing')).toBe(true);
     expect(new Set(result.map((t) => t.sortOrder)).size).toBe(8);
     expect(result[3].id).toBe(moving.id);
-    expect(
-      (await list<ActivityLog>(c.db, 'activity_logs')).filter(
-        (l) => l.type === 'task_status_changed',
-      ),
-    ).toHaveLength(8);
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
   });
 });

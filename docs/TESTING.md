@@ -7,9 +7,9 @@ This document defines test boundaries and commands. Record actual command result
 | Layer             | Responsibility                                                                                                              | Command                  |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | Static            | Strict TypeScript, React hooks, lint, production bundling                                                                   | `npm run check`          |
-| Unit              | Calendar boundaries, event metrics, ancestor visibility, stable ordering, form validation                                   | `npm run test`           |
+| Unit              | Calendar boundaries, latest status metrics, ancestor visibility, stable ordering, form validation                                   | `npm run test`           |
 | Rules             | Actual deployed-rule syntax and SDK requests by owner, other user, anonymous user, cross-path and malformed writes          | `npm run test:emulator`  |
-| Integration       | Google-provider emulator identity, transactions, conflicts, atomic logs, restore and persistent reviews                     | `npm run test:emulator`  |
+| Integration       | Google-provider emulator identity, transactions, conflicts, atomic status timestamps, restore and persistent reviews                     | `npm run test:emulator`  |
 | Browser           | Login and reload, hierarchical CRUD, board controls, reviews, responsive and keyboard interaction                           | `npm run test:e2e`       |
 | Built browser app | The same desktop/mobile flows plus all-page layout, dark appearance, reduced motion and dialog focus, using compiled assets | `npm run test:e2e:build` |
 | Hosting           | Real static server and SPA fallback for a nested route                                                                      | `npm run test:hosting`   |
@@ -24,24 +24,21 @@ Vite stores optimized dependencies in each checkout's `.cache/vite/`. This keeps
 
 ## Data integrity cases
 
-- A stale Task or changed ordering neighbor rejects a write without changing state or adding a log.
-- Retrying the same event operation preserves its original log and timestamp.
-- Moving into Done sets `completedAt`; leaving Done clears it; repeated same-state actions preserve it.
-- Pure reordering generates no status log. A failed atomic operation leaves no partial mutations.
-- Global column order remains valid after applying and clearing an Epic/Story filter.
-- Archived ancestors hide current descendants but leave the historical event counts intact.
-- Owner SDK writes cannot edit or create descendants whose ancestors are archived in the final atomic state; moving to or from such parents is also rejected.
-- Archived objects can only be restored before further edits. Task restoration preserves its status, completion time and ordering.
-- Task due dates and daily review keys reject invalid calendar days, including non-leap century years. Malformed persisted dates do not crash Dashboard/Board rendering.
-- An eight-Story/eight-Epic reorder with a status event stays within the Rules document-access budget.
-- Restoring an ancestor leaves individually archived descendants archived; Story restoration requires a chosen state.
-- A task that goes `todo → done → doing → done` contributes two completion events and one reopen, while current Done count is one.
-- Review intervals are JST, Monday-start and half-open. Week IDs use the ISO week-year across New Year.
-- Review writes reuse a period ID and recover saved text after a refresh.
-- Permanent deletion requires a confirmation dialog and exact `DELETE` text; opening, loading and cancelling never delete data. Offline failure retains the confirmation and does not queue work.
-- Deleting an active or archived Epic / Story includes all descendants and writes one root deletion event atomically. Independently archived children are included; unrelated entities, History, completion-event counts and saved Reviews remain intact.
-- Stale confirmations, competing deletion requests and oversized groups cannot leave partial deletions. New children and parent moves invalidate pending confirmations without orphaning descendants. A twelve-Story cascade stays within the Rules access-call budget; stable operation retries do not duplicate the deletion event.
-- Rules allow Owner deletes independently of archive state and deny anonymous / wrong-UID / cross-UID / unknown / nested deletes, deletion of History / Reviews, and invented or mismatched deletion events.
+- A stale Task or changed ordering neighbor rejects a write without changing state or timestamps.
+- Retrying the latest operation preserves its original status times; a changed payload or older baseline fails.
+- New Tasks set only the initial To Do time. Each transition updates just the destination time atomically with status and ordering. `todo → done → doing → done` retains one latest time per status, rather than two completion events.
+- Entering Done sets `completedAt`; reopening clears it while preserving the latest Done status time. Same-state edits, pure reorders, archive and restore leave status times unchanged.
+- Legacy Tasks recover latest times from read-only logs, using nanosecond ordering; newer per-Task fields win. Regular `updatedAt` is never treated as a status timestamp. Reopening a legacy Done Task preserves its known completion time.
+- Rules require valid initial timestamps and reject absent, forged, future, wrong-type, removed or extra status timestamps. All new activity log writes, updates and deletes are denied.
+- Owner SDK writes cannot edit or create descendants whose ancestors are archived in the final atomic state; moving to or from such parents is also rejected. Restore ancestors first; Story restoration requires a chosen status.
+- Global column order remains valid after applying and clearing filters. An eight-Story/eight-Epic reorder stays within the Rules access budget.
+- Task due dates and Review keys reject invalid calendar dates, including non-leap century years. Malformed stored due dates do not crash the UI.
+- Period statistics count surviving Tasks once per latest status time, including archives. Deletes remove Tasks from live metrics; saved Review text and snapshots remain.
+- Review intervals are JST, Monday-start and half-open. Week IDs use the ISO week-year. New snapshots replace old event metric maps while preserving handwritten text and createdAt; stale saves fail.
+- Permanent deletion requires the confirmation dialog and exact `DELETE` text. Opening, loading and cancelling never delete. Offline failure preserves confirmation and does not queue work.
+- Deleting an active or archived Epic / Story includes all descendants atomically. Stale confirmations, partial absence, concurrent additions/moves and oversized groups never widen the confirmed scope or partially delete it. A twelve-Story cascade stays within the Rules access budget; a retry of an entirely absent scope is a successful no-op.
+- Actual client SDK tests cover Owner, anonymous, wrong UID, cross-UID, unknown and nested paths, malformed writes and fail-closed canonical Rules.
+- Desktop/mobile browser tests verify status time display, replacement after transitions, reload, archived details, absence of Activity History, and Daily/Weekly reflection saves.
 
 ## Temporary toolchain override
 

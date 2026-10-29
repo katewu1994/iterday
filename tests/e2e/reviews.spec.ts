@@ -8,11 +8,10 @@ test('daily and ISO weekly reflections persist and historical periods load hones
   await page.getByRole('button', { name: 'Continue as local owner' }).click();
   await page.getByLabel('Review date').fill('2021-01-01');
   await expect(
-    page.getByRole('heading', { name: 'No activity recorded', exact: true }),
+    page.getByRole('heading', { name: 'No task records in this period', exact: true }),
   ).toBeVisible();
   await page.getByLabel('Achievements', { exact: true }).fill('完成了小小的一步。');
   await page.getByLabel('Notes', { exact: true }).fill('毎日、少しずつ。');
-  await page.getByLabel('Tomorrow’s Focus', { exact: true }).fill('Read one page');
   await page.getByRole('button', { name: 'Save review', exact: true }).click();
   await expect(page.getByText('Review saved.', { exact: true })).toBeVisible();
   await page.reload();

@@ -1,30 +1,26 @@
-import type { ActivityLog, Workspace } from './types';
+import type { Task, Workspace } from './types';
 import { visibleTasks } from './selectors';
-export interface EventMetrics {
+import { resolveTaskStatusTimes } from './task-status-times';
+export interface TaskPeriodMetrics {
   tasksCreated: number;
-  movesToDoing: number;
-  completionEvents: number;
-  reopenEvents: number;
+  todo: number;
+  doing: number;
+  done: number;
 }
-export function eventMetrics(logs: ActivityLog[]): EventMetrics {
-  return logs.reduce(
-    (counts, log) => {
-      if (log.type === 'task_created') counts.tasksCreated++;
-      if (log.type === 'task_status_changed') {
-        if (log.toStatus === 'doing') counts.movesToDoing++;
-        if (log.toStatus === 'done') counts.completionEvents++;
-        if (log.fromStatus === 'done' && log.toStatus !== 'done') counts.reopenEvents++;
-      }
-      return counts;
-    },
-    { tasksCreated: 0, movesToDoing: 0, completionEvents: 0, reopenEvents: 0 },
-  );
+export function taskPeriodMetrics(tasks: Task[], start: Date, end: Date): TaskPeriodMetrics {
+  const counts = { tasksCreated: 0, todo: 0, doing: 0, done: 0 };
+  const inRange = (time: Task['createdAt'] | null | undefined) =>
+    !!time && time.toMillis() >= start.valueOf() && time.toMillis() < end.valueOf();
+  for (const task of tasks) {
+    if (inRange(task.createdAt)) counts.tasksCreated++;
+    const times = resolveTaskStatusTimes(task);
+    for (const status of ['todo', 'doing', 'done'] as const)
+      if (inRange(times[status])) counts[status]++;
+  }
+  return counts;
 }
-export function logsInRange(logs: ActivityLog[], start: Date, end: Date) {
-  return logs.filter(
-    (log) =>
-      log.occurredAt.toMillis() >= start.valueOf() && log.occurredAt.toMillis() < end.valueOf(),
-  );
+export function tasksInPeriod(tasks: Task[], start: Date, end: Date) {
+  return tasks.filter((task) => Object.values(taskPeriodMetrics([task], start, end)).some(Boolean));
 }
 export function currentMetrics(data: Workspace) {
   const tasks = visibleTasks(data);
@@ -39,14 +35,4 @@ export function currentMetrics(data: Workspace) {
     total: tasks.length,
     ratio: tasks.length ? done / tasks.length : null,
   };
-}
-export function groupedEvents(logs: ActivityLog[], field: 'epicId' | 'storyId') {
-  const map = new Map<string, ActivityLog[]>();
-  for (const log of logs) {
-    const id = log[field];
-    if (id) map.set(id, [...(map.get(id) ?? []), log]);
-  }
-  return [...map]
-    .map(([id, items]) => ({ id, events: items.length, ...eventMetrics(items) }))
-    .sort((a, b) => b.events - a.events || (a.id < b.id ? -1 : 1));
 }

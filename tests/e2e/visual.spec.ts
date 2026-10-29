@@ -59,7 +59,7 @@ test('all pages fit the viewport in light and dark appearance without runtime er
         await expect(page.getByRole('button', { name: 'Save review', exact: true })).toBeEnabled();
       else if (route === 'dashboard')
         await expect(
-          page.locator('.kpi').filter({ hasText: 'Completion events this week' }).locator('strong'),
+          page.locator('.kpi').filter({ hasText: 'Latest Done this week' }).locator('strong'),
         ).toHaveText('1');
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))

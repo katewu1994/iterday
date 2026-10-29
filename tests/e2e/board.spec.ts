@@ -85,8 +85,8 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
       .toEqual(info.project.name === 'desktop' ? [b1] : [a1, b1]);
     await page.getByRole('link', { name: 'Overview', exact: true }).click();
     await expect(
-      page.locator('.kpi').filter({ hasText: 'Completion events this week' }).locator('strong'),
-    ).toHaveText('2');
+      page.locator('.kpi').filter({ hasText: 'Latest Done this week' }).locator('strong'),
+    ).toHaveText('1');
     await expect(
       page.locator('.kpi').filter({ hasText: 'Task completion ratio' }).locator('strong'),
     ).toHaveText('33%');
@@ -95,11 +95,11 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
       page.locator('.kpi').filter({ hasText: 'Task completion ratio' }).locator('strong'),
     ).toHaveText('0%');
     await expect(
-      page.locator('.kpi').filter({ hasText: 'Completion events this week' }).locator('strong'),
-    ).toHaveText('2');
-    await expect(
-      page.getByRole('heading', { name: 'Activity history', exact: true }),
-    ).toBeVisible();
+      page.locator('.kpi').filter({ hasText: 'Latest Done this week' }).locator('strong'),
+    ).toHaveText('1');
+    await expect(page.getByRole('heading', { name: 'Activity history', exact: true })).toHaveCount(
+      0,
+    );
   } finally {
     await c.close();
   }

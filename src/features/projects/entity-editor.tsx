@@ -6,6 +6,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
 import { ErrorMessage } from '@/components/feedback';
+import { TaskStatusTimes } from '@/components/task-status-times';
 import { useWorkspace } from '@/data/workspace-context';
 import { saveTask } from '@/data/task-mutations';
 import type { DeletionTarget } from '@/data/entity-deletion';
@@ -227,6 +228,7 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
             </div>
           </div>
         )}
+        {kind === 'task' && baseline && <TaskStatusTimes task={baseline as Task} />}
         {error && <ErrorMessage>{error}</ErrorMessage>}
         <div className="form-actions editor-actions">
           {baseline && (

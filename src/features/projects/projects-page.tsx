@@ -11,6 +11,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { TaskStatusTimes } from '@/components/task-status-times';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
 import { compareOrder, storyHiddenReason, taskHiddenReason } from '@/domain/selectors';
@@ -20,6 +22,7 @@ import {
   type AnyEntity,
   type EntityKind,
   type Story,
+  type Task,
 } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { EntityEditor, type EditorTarget } from './entity-editor';
@@ -32,6 +35,7 @@ export default function ProjectsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [details, setDetails] = useState<Task | null>(null);
   const [archive, setArchive] = useState<ArchiveTarget | null>(null);
   const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -231,8 +235,11 @@ export default function ProjectsPage() {
                                     />
                                     <button
                                       className="task-title-button"
-                                      disabled={!!taskReason}
-                                      onClick={() => setEditor({ kind: 'task', entity: task })}
+                                      onClick={() =>
+                                        taskReason
+                                          ? setDetails(task)
+                                          : setEditor({ kind: 'task', entity: task })
+                                      }
                                     >
                                       {task.title}
                                     </button>
@@ -287,6 +294,21 @@ export default function ProjectsPage() {
         />
       )}
       {archive && <ArchiveDialog target={archive} onClose={() => setArchive(null)} />}
+      {details && (
+        <Dialog
+          open
+          title={details.title}
+          onOpenChange={(open) => {
+            if (!open) setDetails(null);
+          }}
+        >
+          {details.description && <p className="description">{details.description}</p>}
+          <TaskStatusTimes task={data.tasks.find((task) => task.id === details.id) ?? details} />
+          <div className="form-actions">
+            <Button onClick={() => setDetails(null)}>Close</Button>
+          </div>
+        </Dialog>
+      )}
       {deletion && <DeleteDialog target={deletion} onClose={() => setDeletion(null)} />}
     </>
   );

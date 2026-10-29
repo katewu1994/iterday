@@ -1,0 +1,181 @@
+// Compatibility fixture: original Rules used only to seed old data via the Owner client SDK.
+// Never deploy this file. Tests switch to the canonical Rules before testing the new behavior.
+rules_version = '2';
+// Single-owner model: five sibling collections, epicId/storyId references.
+// Epics may include tagColor from the fixed UI palette; absent means neutral.
+// Archive and owner-only permanent deletion are independent operations.
+// The empty canonical owner denies all access.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ownerUid() { return ''; } // ITERDAY_OWNER
+    function owner(uid) { return ownerUid() != '' && request.auth != null && request.auth.uid == uid && uid == ownerUid(); }
+    function text(d, key, max) { return d.get(key, '') is string && d.get(key, '').size() <= max; }
+    function identity(d, id) { return d.id == id && id.size() > 0 && id.size() <= 128; }
+    function title(d) { return d.title is string && d.title.size() > 0 && d.title.size() <= 240 && d.title.matches('.*[^\\s].*') && text(d, 'description', 10000); }
+    function clocks(d) { return d.createdAt is timestamp && d.updatedAt == request.time; }
+    function created(d) { return d.createdAt == request.time; }
+    function unchangedCreated(d) { return d.createdAt == resource.data.createdAt; }
+    function order(d) { return d.sortOrder is number && d.sortOrder >= -1000000000000000 && d.sortOrder <= 1000000000000000; }
+    function epicStatus(s) { return s in ['active', 'archived']; }
+    function storyStatus(s) { return s in ['backlog', 'active', 'paused', 'completed', 'archived']; }
+    function taskStatus(s) { return s in ['todo', 'doing', 'done']; }
+    function epicRef(uid, id) { return id is string && exists(/databases/$(database)/documents/users/$(uid)/epics/$(id)); }
+    function storyRef(uid, id) { return id is string && exists(/databases/$(database)/documents/users/$(uid)/stories/$(id)); }
+    // Inspect the final atomic state so archiving and editing descendants in one batch cannot bypass the guard.
+    function liveEpic(uid, id) {
+      return id is string && getAfter(/databases/$(database)/documents/users/$(uid)/epics/$(id)).data.status == 'active';
+    }
+    function liveStory(uid, id) {
+      let story = getAfter(/databases/$(database)/documents/users/$(uid)/stories/$(id)).data;
+      return story.status != 'archived' && liveEpic(uid,story.epicId);
+    }
+    // Membership changes touch ancestors so pending cascade scopes become stale.
+    function touchedEpic(uid, id) {
+      return getAfter(/databases/$(database)/documents/users/$(uid)/epics/$(id)).data.updatedAt == request.time;
+    }
+    function touchedStory(uid, id) {
+      let story = getAfter(/databases/$(database)/documents/users/$(uid)/stories/$(id)).data;
+      return story.updatedAt == request.time && touchedEpic(uid,story.epicId);
+    }
+    function deletedEpicLog(d, uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/epics/$(d.entityId);
+      let before = get(path).data;
+      return !existsAfter(path) && before.title == d.titleSnapshot
+        && d.epicId == d.entityId && !('storyId' in d) && !('fromStatus' in d) && !('toStatus' in d);
+    }
+    function deletedStoryLog(d, uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/stories/$(d.entityId);
+      let before = get(path).data;
+      return !existsAfter(path)
+        && before.title == d.titleSnapshot && before.epicId == d.epicId && d.storyId == d.entityId
+        && !('fromStatus' in d) && !('toStatus' in d);
+    }
+    function deletedTaskLog(d, uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/tasks/$(d.entityId);
+      let before = get(path).data;
+      return !existsAfter(path)
+        && before.title == d.titleSnapshot && before.storyId == d.storyId
+        && get(/databases/$(database)/documents/users/$(uid)/stories/$(before.storyId)).data.epicId == d.epicId
+        && !('fromStatus' in d) && !('toStatus' in d);
+    }
+    function calendarParts(parts) {
+      let year = int(parts[0]);
+      let month = int(parts[1]);
+      let day = int(parts[2]);
+      let leap = year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
+      let days = month == 2 ? (leap ? 29 : 28) : (month in [4,6,9,11] ? 30 : 31);
+      return month >= 1 && month <= 12 && day >= 1 && day <= days;
+    }
+    function calendarDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && calendarParts(value.split('-'));
+    }
+    function restoreOnly(d) {
+      return resource.data.status != 'archived' || (d.status != 'archived'
+        && d.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']));
+    }
+    function taskRestoreOnly(d) {
+      return resource.data.get('archivedAt',null) == null || (d.get('archivedAt',null) == null
+        && d.diff(resource.data).affectedKeys().hasOnly(['archivedAt','updatedAt']));
+    }
+    function validEpic(d, id) {
+      return d.keys().hasAll(['id','title','status','sortOrder','createdAt','updatedAt'])
+        && d.keys().hasOnly(['id','title','description','status','sortOrder','tagColor','createdAt','updatedAt'])
+        && identity(d,id) && title(d) && epicStatus(d.status) && order(d) && clocks(d)
+        && d.get('tagColor','neutral') in ['neutral','blue','teal','sage','lavender','rose','sand'];
+    }
+    function validStory(d, id, uid) {
+      return d.keys().hasAll(['id','epicId','title','status','createdAt','updatedAt'])
+        && d.keys().hasOnly(['id','epicId','title','description','status','createdAt','updatedAt'])
+        && identity(d,id) && title(d) && storyStatus(d.status) && liveEpic(uid,d.epicId) && clocks(d);
+    }
+    function validTask(d, id, uid) {
+      return d.keys().hasAll(['id','storyId','title','status','priority','sortOrder','createdAt','updatedAt'])
+        && d.keys().hasOnly(['id','storyId','title','description','status','priority','dueDate','sortOrder','completedAt','archivedAt','createdAt','updatedAt'])
+        && identity(d,id) && title(d) && taskStatus(d.status) && d.storyId is string && liveStory(uid,d.storyId) && order(d) && clocks(d)
+        && d.priority in ['low','medium','high']
+        && (d.get('dueDate',null) == null || calendarDate(d.dueDate))
+        && (d.get('archivedAt',null) == null || d.archivedAt is timestamp)
+        && ((d.status == 'done' && d.get('completedAt',null) is timestamp) || (d.status != 'done' && d.get('completedAt',null) == null));
+    }
+    function taskTimes(d) {
+      return (d.status != 'done' || (resource.data.status == 'done' ? d.completedAt == resource.data.completedAt : d.completedAt == request.time))
+        && (d.get('archivedAt',null) == null || d.archivedAt == resource.data.get('archivedAt',null) || d.archivedAt == request.time);
+    }
+    function taskLogMatches(d, uid) {
+      let after = getAfter(/databases/$(database)/documents/users/$(uid)/tasks/$(d.entityId)).data;
+      return after.storyId == d.storyId && after.title == d.titleSnapshot
+        && (d.type != 'task_created' || after.createdAt == request.time)
+        && getAfter(/databases/$(database)/documents/users/$(uid)/stories/$(d.storyId)).data.epicId == d.epicId
+        && (d.type != 'task_status_changed' || (after.status == d.toStatus && get(/databases/$(database)/documents/users/$(uid)/tasks/$(d.entityId)).data.status == d.fromStatus))
+        && (d.type != 'task_archived' || after.archivedAt == request.time);
+    }
+    function storyLogMatches(d, uid) {
+      let after = getAfter(/databases/$(database)/documents/users/$(uid)/stories/$(d.entityId)).data;
+      return after.epicId == d.epicId && after.title == d.titleSnapshot
+        && (d.type != 'story_created' || after.createdAt == request.time)
+        && (d.type != 'story_status_changed' || (after.status == d.toStatus && get(/databases/$(database)/documents/users/$(uid)/stories/$(d.entityId)).data.status == d.fromStatus));
+    }
+    function validLog(d, id, uid) {
+      return d.keys().hasAll(['id','type','entityId','titleSnapshot','occurredAt'])
+        && d.keys().hasOnly(['id','type','entityId','storyId','epicId','titleSnapshot','fromStatus','toStatus','occurredAt'])
+        && identity(d,id) && d.entityId is string && d.entityId.size() > 0 && d.entityId.size() <= 128
+        && d.titleSnapshot is string && d.titleSnapshot.size() > 0 && d.titleSnapshot.size() <= 240 && d.occurredAt == request.time
+        && ((d.type in ['task_created','task_archived','task_status_changed'] && storyRef(uid,d.storyId) && epicRef(uid,d.epicId) && taskLogMatches(d,uid)
+          && (d.type != 'task_status_changed' || (taskStatus(d.fromStatus) && taskStatus(d.toStatus) && d.fromStatus != d.toStatus)))
+        || (d.type in ['story_created','story_status_changed'] && epicRef(uid,d.epicId) && d.storyId == d.entityId && storyLogMatches(d,uid)
+          && (d.type != 'story_status_changed' || (storyStatus(d.fromStatus) && storyStatus(d.toStatus) && d.fromStatus != d.toStatus)))
+        || (d.type == 'epic_deleted' && deletedEpicLog(d,uid))
+        || (d.type == 'story_deleted' && deletedStoryLog(d,uid))
+        || (d.type == 'task_deleted' && deletedTaskLog(d,uid)));
+    }
+    function validSummary(s) {
+      return s is map && s.keys().hasOnly(['tasksCreated','movesToDoing','completionEvents','reopenEvents'])
+        && s.get('tasksCreated',0) is int && s.get('tasksCreated',0) >= 0
+        && s.get('movesToDoing',0) is int && s.get('movesToDoing',0) >= 0
+        && s.get('completionEvents',0) is int && s.get('completionEvents',0) >= 0
+        && s.get('reopenEvents',0) is int && s.get('reopenEvents',0) >= 0;
+    }
+    function validReview(d, id) {
+      return d.keys().hasAll(['id','type','periodKey','createdAt','updatedAt'])
+        && d.keys().hasOnly(['id','type','periodKey','achievements','blockers','notes','nextFocus','summarySnapshot','createdAt','updatedAt'])
+        && identity(d,id) && clocks(d) && d.periodKey is string && id == d.type + '_' + d.periodKey
+        && ((d.type == 'daily' && calendarDate(d.periodKey)) || (d.type == 'weekly' && d.periodKey.matches('^[0-9]{4}-W(0[1-9]|[1-4][0-9]|5[0-3])$')))
+        && text(d,'achievements',20000) && text(d,'blockers',20000) && text(d,'notes',20000) && text(d,'nextFocus',20000)
+        && validSummary(d.get('summarySnapshot',{}));
+    }
+    match /users/{uid}/epics/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validEpic(request.resource.data,id) && created(request.resource.data);
+      allow update: if owner(uid) && validEpic(request.resource.data,id) && unchangedCreated(request.resource.data) && restoreOnly(request.resource.data);
+      allow delete: if owner(uid);
+    }
+    match /users/{uid}/stories/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validStory(request.resource.data,id,uid) && created(request.resource.data)
+        && touchedEpic(uid,request.resource.data.epicId);
+      allow update: if owner(uid) && validStory(request.resource.data,id,uid) && unchangedCreated(request.resource.data) && restoreOnly(request.resource.data)
+        && (request.resource.data.epicId == resource.data.epicId || (liveEpic(uid,resource.data.epicId)
+          && touchedEpic(uid,resource.data.epicId) && touchedEpic(uid,request.resource.data.epicId)));
+      allow delete: if owner(uid);
+    }
+    match /users/{uid}/tasks/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validTask(request.resource.data,id,uid) && created(request.resource.data) && request.resource.data.status == 'todo' && request.resource.data.get('archivedAt',null) == null
+        && touchedStory(uid,request.resource.data.storyId);
+      allow update: if owner(uid) && validTask(request.resource.data,id,uid) && unchangedCreated(request.resource.data) && taskTimes(request.resource.data) && taskRestoreOnly(request.resource.data)
+        && (request.resource.data.storyId == resource.data.storyId || (liveStory(uid,resource.data.storyId)
+          && touchedStory(uid,resource.data.storyId) && touchedStory(uid,request.resource.data.storyId)));
+      allow delete: if owner(uid);
+    }
+    match /users/{uid}/activity_logs/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validLog(request.resource.data,id,uid);
+    }
+    match /users/{uid}/reviews/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validReview(request.resource.data,id) && created(request.resource.data);
+      allow update: if owner(uid) && validReview(request.resource.data,id) && unchangedCreated(request.resource.data);
+    }
+    // Unmatched user roots, unknown collections and nested paths are denied.
+  }
+}

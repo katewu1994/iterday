@@ -3,16 +3,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, ChevronLeft, ChevronRight, FilePenLine, Save } from 'lucide-react';
 import { useWorkspace } from '@/data/workspace-context';
-import { useActivity } from '@/data/use-activity';
 import { useReview } from '@/data/use-review';
 import { reviewSchema, saveReview, type ReviewText } from '@/data/reviews';
 import { displayDate, formatEventTime, period, shiftDate, todayKey } from '@/domain/dates';
-import { eventMetrics, groupedEvents, logsInRange, type EventMetrics } from '@/domain/metrics';
+import { taskPeriodMetrics, tasksInPeriod, type TaskPeriodMetrics } from '@/domain/metrics';
 import { visibleStories } from '@/domain/selectors';
 import { errorMessage } from '@/domain/validation';
-import type { ActivityLog, Review } from '@/domain/types';
+import type { Review, Task } from '@/domain/types';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
-import { ActivityList } from '@/components/activity-list';
 import { ErrorMessage, Loading } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
@@ -36,7 +34,7 @@ function ReviewForm({
   type: Review['type'];
   date: string;
   incoming: Review | null;
-  summary: EventMetrics;
+  summary: TaskPeriodMetrics;
   enabled: boolean;
   onDirty: (dirty: boolean) => void;
 }) {
@@ -60,9 +58,7 @@ function ReviewForm({
             label: 'Achievements',
             hint: 'What moved forward, however small?',
           },
-          { name: 'blockers', label: 'Blockers', hint: 'What got in the way?' },
           { name: 'notes', label: 'Notes', hint: 'What did you notice or learn?' },
-          { name: 'nextFocus', label: 'Tomorrow’s Focus', hint: 'One clear step for tomorrow.' },
         ]
       : [
           { name: 'achievements', label: 'Wins', hint: 'What are you glad you made progress on?' },
@@ -98,7 +94,7 @@ function ReviewForm({
           {isDirty ? 'Unsaved changes' : baseline ? 'Saved review' : 'Not saved yet'}
         </span>
       </div>
-      <p className="panel-subtitle">Your words, separate from the live activity summary.</p>
+      <p className="panel-subtitle">Your words, separate from the live task summary.</p>
       {changedElsewhere && !isSubmitting && (
         <div className="review-conflict">
           <p>A newer saved version is available. Your text has been kept.</p>
@@ -171,45 +167,49 @@ function ReviewForm({
       </form>
       {baseline?.summarySnapshot && (
         <p className="snapshot-note">
-          Snapshot at last save: {String(baseline.summarySnapshot.completionEvents ?? 0)} completion
-          events · {String(baseline.summarySnapshot.tasksCreated ?? 0)} tasks created. The live
-          summary may change.
+          {baseline.summarySnapshot.basis === 'latest-status'
+            ? `Snapshot at last save: ${String(baseline.summarySnapshot.done ?? 0)} latest Done · ${String(baseline.summarySnapshot.tasksCreated ?? 0)} tasks created.`
+            : `Earlier event-based snapshot: ${String(baseline.summarySnapshot.completionEvents ?? 0)} completion events · ${String(baseline.summarySnapshot.tasksCreated ?? 0)} tasks created.`}{' '}
+          The live summary may change.
         </p>
       )}
     </section>
   );
 }
-function GroupedActivity({ logs }: { logs: ActivityLog[] }) {
+function GroupedTasks({ tasks, start, end }: { tasks: Task[]; start: Date; end: Date }) {
   const { data } = useWorkspace();
-  const epics = groupedEvents(logs, 'epicId');
   return (
     <div className="review-groups">
-      {epics.map((group) => (
-        <details key={group.id}>
-          <summary>
-            <span>{data.epics.find((e) => e.id === group.id)?.title ?? 'Unavailable Epic'}</span>
-            <span className="muted">
-              {group.events} events · {group.completionEvents} completions
-            </span>
-          </summary>
-          <ul>
-            {groupedEvents(
-              logs.filter((l) => l.epicId === group.id),
-              'storyId',
-            ).map((story) => (
-              <li key={story.id}>
-                <span>
-                  {data.stories.find((s) => s.id === story.id)?.title ?? 'Unavailable Story'}
-                </span>
-                <span>
-                  {story.events} events · {story.completionEvents} completions ·{' '}
-                  {story.reopenEvents} reopens
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
+      {data.epics.map((epic) => {
+        const stories = data.stories.filter((story) => story.epicId === epic.id);
+        const items = tasks.filter((task) => stories.some((story) => story.id === task.storyId));
+        if (!items.length) return null;
+        return (
+          <details key={epic.id}>
+            <summary>
+              <span>{epic.title}</span>
+              <span className="muted">
+                {items.length} Tasks · {taskPeriodMetrics(items, start, end).done} latest Done
+              </span>
+            </summary>
+            <ul>
+              {stories.map((story) => {
+                const children = items.filter((task) => task.storyId === story.id);
+                if (!children.length) return null;
+                return (
+                  <li key={story.id}>
+                    <span>{story.title}</span>
+                    <span>
+                      {children.length} Tasks · {taskPeriodMetrics(children, start, end).done}{' '}
+                      latest Done
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        );
+      })}
     </div>
   );
 }
@@ -225,97 +225,77 @@ function ReviewSession({
   const { data } = useWorkspace();
   const range = period(type, date);
   const previous = period('weekly', shiftDate(range.startKey, -7));
-  const activity = useActivity(type === 'weekly' ? previous.start : range.start, range.end);
   const saved = useReview(range.id);
-  const logs = logsInRange(activity.logs, range.start, range.end);
-  const summary = eventMetrics(logs);
-  const oldLogs = logsInRange(activity.logs, previous.start, previous.end);
-  const priorSummary = eventMetrics(oldLogs);
+  const tasks = tasksInPeriod(data.tasks, range.start, range.end);
+  const summary = taskPeriodMetrics(data.tasks, range.start, range.end);
+  const previousTasks = tasksInPeriod(data.tasks, previous.start, previous.end);
+  const priorSummary = taskPeriodMetrics(data.tasks, previous.start, previous.end);
   const quiet = visibleStories(data).filter(
-    (s) =>
-      s.status === 'active' &&
-      !logs.some(
-        (l) =>
-          l.storyId === s.id &&
-          (l.type === 'task_status_changed' || l.type === 'story_status_changed'),
-      ),
+    (story) => story.status === 'active' && !tasks.some((task) => task.storyId === story.id),
   );
   return (
     <div className="review-layout">
       <div className="review-summary">
         <section className="panel">
           <div className="panel-title">
-            <h2>Activity summary</h2>
+            <h2>Task summary</h2>
             <span className="badge accent">Live</span>
           </div>
           <p className="panel-subtitle">
-            From recorded events in this {type === 'daily' ? 'day' : 'week'} · JST.
+            Latest status times in this {type === 'daily' ? 'day' : 'week'} · JST.
           </p>
-          {activity.error ? (
-            <ErrorMessage>{activity.error}</ErrorMessage>
-          ) : !activity.ready ? (
-            <Loading label="Loading recorded activity…" />
-          ) : (
-            <>
-              <div className="review-stat-grid">
-                {(
-                  [
-                    { label: 'Tasks created', key: 'tasksCreated' },
-                    { label: 'Moves to Doing', key: 'movesToDoing' },
-                    { label: 'Completion events', key: 'completionEvents' },
-                    { label: 'Reopen events', key: 'reopenEvents' },
-                  ] as const
-                ).map((metric) => (
-                  <div key={metric.key}>
-                    <strong>{summary[metric.key]}</strong>
-                    <span>{metric.label}</span>
-                  </div>
-                ))}
+          <div className="review-stat-grid">
+            {(
+              [
+                { label: 'Tasks created', key: 'tasksCreated' },
+                { label: 'Latest To Do', key: 'todo' },
+                { label: 'Latest Doing', key: 'doing' },
+                { label: 'Latest Done', key: 'done' },
+              ] as const
+            ).map((metric) => (
+              <div key={metric.key}>
+                <strong>{summary[metric.key]}</strong>
+                <span>{metric.label}</span>
               </div>
-              {!logs.length ? (
-                <div className="no-activity">
-                  <FilePenLine size={22} />
-                  <h3>No activity recorded</h3>
-                  <p>
-                    This is a record of app activity, not a measure of everything you learned or
-                    did. You can still write a reflection.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <p className="metric-note">
-                    Completion events count each move into Done, including a task completed again
-                    after reopening.
-                  </p>
-                  <GroupedActivity logs={logs} />
-                </>
-              )}
-              {type === 'weekly' && (
-                <div className="week-comparison">
-                  <span>Completion events vs. previous week</span>
-                  <strong>
-                    {!oldLogs.length
-                      ? 'N/A'
-                      : `${summary.completionEvents - priorSummary.completionEvents >= 0 ? '+' : ''}${summary.completionEvents - priorSummary.completionEvents}`}
-                  </strong>
-                  <small>
-                    {!oldLogs.length
-                      ? 'No activity recorded in the previous week to compare.'
-                      : `${priorSummary.completionEvents} previous · ${summary.completionEvents} this week`}
-                  </small>
-                </div>
-              )}
-            </>
+            ))}
+          </div>
+          <p className="metric-note">
+            Each Task counts once per status at its latest time. Re-entering a status replaces its
+            earlier time. Includes archived Tasks; deleted Tasks are excluded.
+          </p>
+          {!tasks.length ? (
+            <div className="no-activity">
+              <FilePenLine size={22} />
+              <h3>No task records in this period</h3>
+              <p>You can still write a reflection.</p>
+            </div>
+          ) : (
+            <GroupedTasks tasks={tasks} start={range.start} end={range.end} />
+          )}
+          {type === 'weekly' && (
+            <div className="week-comparison">
+              <span>Latest Done vs. previous week</span>
+              <strong>
+                {!previousTasks.length
+                  ? 'N/A'
+                  : `${summary.done - priorSummary.done >= 0 ? '+' : ''}${summary.done - priorSummary.done}`}
+              </strong>
+              <small>
+                {!previousTasks.length
+                  ? 'No task records in the previous week to compare.'
+                  : `${priorSummary.done} previous · ${summary.done} this week`}
+              </small>
+            </div>
           )}
         </section>
-        {type === 'weekly' && activity.ready && quiet.length > 0 && (
+        {type === 'weekly' && quiet.length > 0 && (
           <section className="panel quiet-stories">
-            <h3>No status changes recorded</h3>
+            <h3>No task records this week</h3>
             <p className="panel-subtitle">
-              Current active Stories without a recorded status change this week.
+              Current active Stories without a latest Task status time in this week.
             </p>
-            {quiet.map((s) => (
-              <p key={s.id}>{s.title}</p>
+            {quiet.map((story) => (
+              <p key={story.id}>{story.title}</p>
             ))}
           </section>
         )}
@@ -331,19 +311,11 @@ function ReviewSession({
             date={date}
             incoming={saved.data}
             summary={summary}
-            enabled={activity.ready && !activity.error}
+            enabled
             onDirty={onDirty}
           />
         )}
       </div>
-      <section className="panel review-history">
-        <details>
-          <summary>
-            Recorded events <span className="muted">{activity.ready ? logs.length : '—'}</span>
-          </summary>
-          {activity.ready && <ActivityList logs={logs} />}
-        </details>
-      </section>
     </div>
   );
 }

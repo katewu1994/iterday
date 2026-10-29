@@ -1375,8 +1375,7 @@ button.epic-tag:hover {
   font-size: 22px;
   letter-spacing: -0.5px;
 }
-.project-progress,
-.history-panel {
+.project-progress {
   margin-bottom: 24px;
 }
 .progress-project {
@@ -1419,60 +1418,7 @@ button.epic-tag:hover {
 .story-progress small {
   margin-left: 8px;
 }
-.activity-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.activity-list li {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  border-top: 1px solid var(--line);
-  padding: 16px 0;
-}
-.activity-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 29px;
-  height: 29px;
-  border-radius: 50%;
-  background: var(--soft);
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.activity-icon.success {
-  background: color-mix(in srgb, var(--success), transparent 92%);
-  color: var(--success);
-}
-.activity-detail {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-}
-.activity-detail strong {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  margin-left: 4px;
-}
-.activity-transition {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--muted);
-  margin-top: 4px;
-}
-.activity-list time {
-  font-size: 10px;
-  color: var(--muted);
-  white-space: nowrap;
-  padding-top: 5px;
-}
-.activity-list time span {
-  font-size: 8px;
-}
+
 .onboarding {
   margin-bottom: 24px;
 }
@@ -1525,18 +1471,7 @@ button.epic-tag:hover {
     gap: 16px;
     margin-bottom: 16px;
   }
-  .activity-list time {
-    font-size: 9px;
-    white-space: normal;
-    max-width: 67px;
-    text-align: right;
-  }
-  .activity-list time span {
-    display: none;
-  }
-  .activity-detail {
-    font-size: 12px;
-  }
+
   .panel-title .filter-select {
     width: auto;
     max-width: 140px;
@@ -1718,16 +1653,7 @@ button.epic-tag:hover {
   padding-top: 16px;
   line-height: 1.8;
 }
-.review-history {
-  grid-column: 1/-1;
-}
-.review-history summary {
-  cursor: pointer;
-  font-size: 13px;
-}
-.review-history summary > span {
-  margin-left: 8px;
-}
+
 .quiet-stories > p:not(.panel-subtitle) {
   font-size: 12px;
   padding: 9px 0;
@@ -1833,4 +1759,22 @@ button.epic-tag:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+.task-status-times {
+  margin: 12px 0 20px;
+}
+.task-status-times dl {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.task-status-times dl > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.task-status-times dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }

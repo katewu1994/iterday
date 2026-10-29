@@ -50,7 +50,7 @@ describe('transactional hierarchy CRUD', () => {
       tagColor: 'blue',
     });
   });
-  it('creates the sibling hierarchy and exactly one log per retried creation', async () => {
+  it('creates the sibling hierarchy and preserves initial To Do time on retried creation', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     await c.repo.createStory({ title: story.title, epicId: epic.id, status: 'active' }, story.id);
     await c.repo.createTask(
@@ -60,13 +60,10 @@ describe('transactional hierarchy CRUD', () => {
     );
     expect(await list(c.db, 'tasks')).toHaveLength(1);
     expect(await list(c.db, 'stories')).toHaveLength(1);
-    const logs = await list<ActivityLog>(c.db, 'activity_logs');
-    expect(logs).toHaveLength(2);
-    expect(logs.find((l) => l.type === 'task_created')).toMatchObject({
-      storyId: story.id,
-      epicId: epic.id,
-      titleSnapshot: '读一页',
-    });
+    expect(await list(c.db, 'activity_logs')).toHaveLength(0);
+    const retried = await read<Task>(c.db, 'tasks', task.id);
+    expect(retried.statusChangedAt).toEqual({ todo: task.createdAt, doing: null, done: null });
+    expect(retried.updatedAt.isEqual(task.updatedAt)).toBe(true);
     await c.repo.editTask(task, {
       title: '読書',
       storyId: story.id,
@@ -92,12 +89,12 @@ describe('transactional hierarchy CRUD', () => {
         c.repo.editTask(task, { title: 'Stale title', storyId: story.id, priority: 'high' }),
       ).rejects.toBeInstanceOf(ConflictError);
       expect((await read<Task>(c.db, 'tasks', task.id)).title).toBe('Newer title');
-      expect(await list(c.db, 'activity_logs')).toHaveLength(2);
+      expect(await list(c.db, 'activity_logs')).toHaveLength(0);
     } finally {
       await second.close();
     }
   });
-  it('archives only the parent, preserves history and requires ancestors before restoration', async () => {
+  it('archives only the parent, preserves status timestamps and requires ancestors before restoration', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     await c.repo.archiveTask(task, true);
     const archivedTask = await read<Task>(c.db, 'tasks', task.id);
@@ -123,7 +120,7 @@ describe('transactional hierarchy CRUD', () => {
       }),
     ).toHaveLength(1);
   });
-  it('rejects invalid parents and dates before a partial entity or log can exist', async () => {
+  it('rejects invalid parents and dates before a partial entity can exist', async () => {
     const { epic, story } = await hierarchy(c.repo);
     const count = (await list(c.db, 'activity_logs')).length;
     await expect(
@@ -161,7 +158,7 @@ describe('transactional hierarchy CRUD', () => {
       c.repo.editTask(task, { title: 'Old baseline', storyId: story.id, priority: 'low' }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
-  it('a server-rejected write commits neither the Task nor its prepared activity log', async () => {
+  it('a server-rejected write commits neither the Task nor any history', async () => {
     const { story } = await hierarchy(c.repo);
     const op = c.repo.newId();
     await expect(

@@ -23,7 +23,6 @@ export function DeleteDialog({
   onDeleted?: () => void;
 }) {
   const { repo } = useWorkspace();
-  const [operation] = useState(() => repo.newId());
   const [plan, setPlan] = useState<DeletionPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -51,7 +50,7 @@ export function DeleteDialog({
     setBusy(true);
     setError(null);
     try {
-      await deleteEntities(repo, plan, operation);
+      await deleteEntities(repo, plan);
       onDeleted();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -65,7 +64,7 @@ export function DeleteDialog({
     <Dialog
       open
       title={`Delete ${name} permanently?`}
-      description="This cannot be undone. Activity History and saved Reviews will be kept."
+      description="This cannot be undone. Task status timestamps will be deleted. Saved Reviews will be kept."
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
