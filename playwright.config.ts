@@ -4,6 +4,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 45000,
+  // A fresh CI runner also pays the emulators' first-request startup cost.
+  expect: { timeout: process.env.GITHUB_ACTIONS === 'true' ? 15000 : 5000 },
   use: {
     baseURL: 'http://127.0.0.1:5174',
     channel: process.env.PLAYWRIGHT_CHANNEL ?? 'chrome',

@@ -45,6 +45,14 @@ jobs:
         run: npm run test:e2e:build
       - name: Hosting routes
         run: npm run test:hosting
+      - name: Retain failed browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: browser-failure
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   deploy:
     name: Deploy production
