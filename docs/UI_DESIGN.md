@@ -56,7 +56,7 @@ Epic 标签支持 Neutral / Blue / Teal / Sage / Lavender / Rose / Sand 七种�
 | Daily Review  | 所选 JST 日期、基于 Task 最新状态时间的自动统计；独立的 Achievements / Notes 表单                                           |
 | Weekly Review | ISO 周区间与 Task 状态时间统计、分组和周比较；独立的 Wins / What Didn't Work / Next Week's Focus 表单                       |
 
-Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across all Epics`：只统计自身 active 且 Epic 引用有效的 Story，不以 Epic 状态过滤。Overview 同时展示 To Do / Doing / Done、`Latest Done this week`、临近/逾期任务和最近七天的最新状态时间分布。Review 使用 `Tasks created / Latest To Do / Latest Doing / Latest Done`；每个 Task 每种状态最多计一次，包含归档任务。再次进入状态或删除 Task 会改变过去周期的实时统计。当前 Done 任务数与任务完成率另按当前可见任务计算。
+Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across active Epics`：只统计自身 active 且所属 Epic 为 active 的 Story。Overview 同时展示 To Do / Doing / Done、`Latest Done this week`、临近/逾期任务和最近七天的最新状态时间分布。Review 使用 `Tasks created / Latest To Do / Latest Doing / Latest Done`；每个 Task 每种状态最多计一次，包含归档任务。再次进入状态或删除 Task 会改变过去周期的实时统计。当前 Done 任务数与任务完成率另按当前可见任务计算。
 
 列表使用明确的 Load more 按钮；Board 每来源先显示 25 条，尚有数据时计数带 `+`，工具栏标注 tasks loaded。Projects 的 Epic / Story 每页 5 项，展开后才读取子项，归档查询在 Show archived 开启后建立。分页改变后回到首段，保持边界一致。Overview 的总数独立于当前加载页，显示更新时间和 Refresh totals；初次加载及失败不能用 0 冒充成功结果。Review 周期查询失败时保留手写内容并禁用保存。
 
@@ -75,7 +75,8 @@ Dashboard 首项 KPI 为 `Active Stories`，说明为 `Across all Epics`：只�
 - 不把演示任务、指标、日期或操作历史作为生产数据。
 - 正式页面使用 Firestore 真实数据，提供无数据引导、加载、错误与写入中状态；保存失败不得显示成功。
 - 旧页面操作遇到并发冲突时更新显示并提示 `This item changed on another device. Please try again.`；保留表单输入供用户重新操作，离线事务不显示成功。
-- Board、当前任务指标、Doing/逾期清单和关联选择器统一隐藏自身或祖先归档的对象；状态时间和 Review 周期统计包含归档任务。Active Stories KPI 的计数不受 Epic 状态影响。Show archived 指明隐藏原因，祖先归档时引导先恢复祖先。
+- Board、当前任务指标、Doing/逾期清单和关联选择器统一隐藏自身或祖先归档的对象；状态时间和 Review 周期统计包含归档任务。Active Stories KPI 不计入归档 Epic 下的 Story。Show archived 指明隐藏原因，祖先归档时引导先恢复祖先。
+- Epic 归档弹层说明需先完成其下工作：未归档 Story 均为 Completed、未归档 Task 均为 Done；不满足时显示未完成的 Task / Story 数量并保持 Epic 不变。
 - Story 恢复弹层必须选择 Backlog / Active / Paused / Completed，无默认选中项；未选择不能保存。恢复父级不自动恢复单独归档的子项，Task 恢复不刷新状态时间。
 - 筛选内拖拽改变全局列中的位置；提示 `Order is shared across filters`，清除筛选后保持该位置。仅切换状态或投放到空筛选列时追加到目标全局列末尾；排序约定见技术架构文档。
 - 不提供 Activity History 或 Recorded events 列表。Task 编辑窗口显示 `Latest entry into each status · JST` 和 To Do / Doing / Done 的年月日及秒级时间；未记录显示 `Not recorded`。Projects 的归档 Task 标题可打开只读详情查看时间。Review 手写内容独立于实时统计，旧统计快照明确标为旧事件口径；任务完成率不代表学习掌握度或项目成果。

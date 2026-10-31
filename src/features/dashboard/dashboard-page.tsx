@@ -21,6 +21,7 @@ import { QueryFeedback } from '@/components/query-feedback';
 import { ProjectProgress } from './project-progress';
 import { displayDate, shiftDate } from '@/domain/dates';
 import { isCalendarDate } from '@/domain/validation';
+import { activeStoryCount } from '@/domain/metrics';
 import { taskParents, visibleStories } from '@/domain/selectors';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorMessage, Loading } from '@/components/feedback';
@@ -49,9 +50,7 @@ export default function DashboardPage() {
   const duePage = usePagedQueries<Task>(dueQueries, compareDue);
   const doing = doingPage.items,
     due = duePage.items.filter((task) => isCalendarDate(task.dueDate));
-  const activeStories = data.stories.filter(
-    (s) => s.status === 'active' && data.epics.some((e) => e.id === s.epicId),
-  ).length;
+  const activeStories = activeStoryCount(data);
   const max = Math.max(1, ...chart.map((d) => d.metrics.done + d.metrics.doing));
   function taskRow(task: Task) {
     const { story, epic } = taskParents(task, data);
@@ -126,7 +125,7 @@ export default function DashboardPage() {
             Active Stories
           </span>
           <strong>{related.ready ? activeStories : '—'}</strong>
-          <small>Across all Epics</small>
+          <small>Across active Epics</small>
         </div>
         <div className="kpi">
           <span className="kpi-label">

@@ -8,8 +8,8 @@ import { period, todayKey } from '@/domain/dates';
 import { moveTask } from '@/data/task-mutations';
 import { nextTaskOrder } from '@/data/global-task-order';
 import { taskPeriodMetrics } from '@/domain/metrics';
-import type { Epic, Task } from '@/domain/types';
-import { client, hierarchy, read, resetData } from './helpers';
+import type { Task } from '@/domain/types';
+import { archiveEpicWithOpenWork, client, hierarchy, read, resetData } from './helpers';
 
 let c: Awaited<ReturnType<typeof client>>;
 beforeEach(async () => {
@@ -129,7 +129,7 @@ it('keeps exact counts independent of loaded pages and includes archived tasks i
     doing: 0,
     done: 1,
   });
-  await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', h.epic.id), true);
+  await archiveEpicWithOpenWork(c.repo, h.epic.id);
   expect(await nextTaskOrder(c.repo)).toBe(1024);
   const historical = await Promise.all(
     periodQueries(c.repo, range.start, range.end).map(readQuery),

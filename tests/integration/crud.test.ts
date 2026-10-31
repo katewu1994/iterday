@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteField, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { ConflictError } from '@/data/repository';
+import { moveTask } from '@/data/task-mutations';
 import { visibleTasks } from '@/domain/selectors';
 import type { ActivityLog, Epic, Story, Task } from '@/domain/types';
-import { client, hierarchy, list, read, resetData } from './helpers';
+import { archiveEpicWithOpenWork, client, hierarchy, list, read, resetData } from './helpers';
 let c: Awaited<ReturnType<typeof client>>;
 beforeEach(async () => {
   await resetData();
@@ -120,6 +121,49 @@ describe('transactional hierarchy CRUD', () => {
       }),
     ).toHaveLength(1);
   });
+  it('archives an Epic only after every unarchived Story is Completed and Task is Done', async () => {
+    const { epic, story, task } = await hierarchy(c.repo);
+    await expect(c.repo.archiveEpic(epic, true)).rejects.toThrow(
+      '1 task is not Done and 1 Story is not Completed',
+    );
+    await moveTask(c.repo, task, 'done', []);
+    await expect(c.repo.archiveEpic(epic, true)).rejects.toThrow('1 Story is not Completed');
+    await c.repo.setStoryStatus(story, 'completed');
+    // Archived children do not block, but an unarchived Task inside an archived Story does.
+    const shelved = await c.repo.createStory({
+      title: 'Shelved',
+      epicId: epic.id,
+      status: 'active',
+    });
+    await expect(c.repo.archiveEpic(epic, true)).rejects.toBeInstanceOf(ConflictError);
+    const open = await c.repo.createTask(
+      { title: 'Open', storyId: shelved, priority: 'low' },
+      2048,
+    );
+    await c.repo.setStoryStatus(await read<Story>(c.db, 'stories', shelved), 'archived');
+    await expect(
+      c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), true),
+    ).rejects.toThrow('1 task is not Done.');
+    await c.repo.setStoryStatus(await read<Story>(c.db, 'stories', shelved), 'paused');
+    await c.repo.archiveTask(await read<Task>(c.db, 'tasks', open), true);
+    await c.repo.setStoryStatus(await read<Story>(c.db, 'stories', shelved), 'archived');
+    await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), true);
+    expect((await read<Epic>(c.db, 'epics', epic.id)).status).toBe('archived');
+    expect((await read<Task>(c.db, 'tasks', task.id)).status).toBe('done');
+  });
+  it('re-reads the archive scope so a concurrently restored Task blocks Epic archiving', async () => {
+    const { epic, story, task } = await hierarchy(c.repo);
+    await c.repo.archiveTask(task, true);
+    await c.repo.setStoryStatus(story, 'completed');
+    const scope = c.repo.epicArchiveScope.bind(c.repo);
+    vi.spyOn(c.repo, 'epicArchiveScope').mockImplementation(async (id) => {
+      const result = await scope(id);
+      await c.repo.archiveTask(await read<Task>(c.db, 'tasks', task.id), false);
+      return result;
+    });
+    await expect(c.repo.archiveEpic(epic, true)).rejects.toThrow('1 task is not Done');
+    expect((await read<Epic>(c.db, 'epics', epic.id)).status).toBe('active');
+  });
   it('rejects invalid parents and dates before a partial entity can exist', async () => {
     const { epic, story } = await hierarchy(c.repo);
     const count = (await list(c.db, 'activity_logs')).length;
@@ -129,7 +173,7 @@ describe('transactional hierarchy CRUD', () => {
         0,
       ),
     ).rejects.toThrow();
-    await c.repo.archiveEpic(epic, true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     await expect(
       c.repo.createTask({ title: 'Hidden', storyId: story.id, priority: 'low' }, 0),
     ).rejects.toThrow('Restore the Epic');

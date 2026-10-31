@@ -81,6 +81,7 @@ Task 增加可选 `statusTimesVersion: 1` 和 `legacyStatusSources`（最多 tod
 - Task 状态、对应 `statusChangedAt`、`completedAt` 和必要排序同一事务提交。进入 Done 设置完成时间，离开 Done 清空；纯排序不改变任何状态时间。
 - 操作 ID 在事务回调外固定；重试检查实体最近操作标识与预期值，后续操作已覆盖该标识时拒绝旧基线。事务回调没有 UI 副作用。离线和失败保留输入，不转为无校验批写或离线队列。
 - 归档只改自身，活跃视图和父级选择器统一隐藏归档祖先下的对象。状态时间和周期统计不按当前归档状态过滤。
+- 归档 Epic 前，其下所有未归档 Story 必须为 Completed，所有未归档 Task（包括归档 Story 中的 Task）必须为 Done。客户端先从服务器查询该 Epic 的全部 Story / Task（含归档项，单次最多 500 个），再在归档事务中逐一重读并校验；新增或移入子项会更新 Epic 的 updatedAt 使基线失效，并发恢复或重开的子项会在重读时被发现。Rules 无法枚举子项，此约束由客户端保证；规则上线前已归档的 Epic 可能仍含未完成任务，祖先归档检查继续适用。
 - 恢复祖先不会恢复单独归档的子项。Story 恢复显式选择目标状态；Task 恢复保留状态、完成时间、三个状态时间和排序。
 - Task 排序范围为 Owner 的全局状态列，按 `sortOrder / id` 稳定排序。筛选和分页仅为投影；写入前从服务端查询全局相邻位置及末尾，不能用已加载页排序；插入使用相邻位置，精度不足时只在有界局部区间原子重排，并校验事务访问预算。
 - Review 使用固定周期 ID 的 merge upsert，保留创建时间并检查陈旧编辑。手写内容和实时统计分开，`summarySnapshot` 不替代实时计算。新快照标记 `basis: latest-status` 并整体替换统计 map；旧事件快照保留原语义显示，更新 Review 时不会遗留旧指标键。
@@ -96,7 +97,7 @@ Task 增加可选 `statusTimesVersion: 1` 和 `legacyStatusSources`（最多 tod
 ## 统计口径
 
 - 当前 To Do / Doing / Done 计数及任务完成率只使用当前可见任务。
-- `Active Stories` 按 Story 自身 active 状态计数，要求 Epic 引用有效，但不按 Epic 归档状态过滤。
+- `Active Stories` 只统计自身 active 且所属 Epic 存在并为 active 的 Story；归档 Epic 视为已完成工作，不再计入。
 - 周期统计按四个时间字段查询所选周期内仍存在的 Task（含归档），计入创建时间及三个最新状态时间落在周期内的 Task 数。每个 Task 每种状态最多计一次；不再统计重复完成次数或重开次数。再次进入状态会替换以前的时间，删除 Task 会移除其实时统计，移动 Task 会改变按 Epic / Story 的当前归属分组。
 - Dashboard 当前数与时间分布使用服务端 count 聚合，按进入页面、写入、窗口聚焦或手动请求刷新，显示刷新时间。Review 对当前周期去重后的明细使用领域聚合函数；每个请求的统计不依赖分页条数。无数据时不生成虚构进度；任务完成率不代表学习掌握度或项目成果。
 

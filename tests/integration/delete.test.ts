@@ -8,7 +8,7 @@ import {
 } from '@/data/entity-deletion';
 import { ConflictError } from '@/data/repository';
 import type { Epic, Story, Task } from '@/domain/types';
-import { client, hierarchy, list, read, resetData } from './helpers';
+import { archiveEpicWithOpenWork, client, hierarchy, list, read, resetData } from './helpers';
 import { moveTask, saveTask } from '@/data/task-mutations';
 
 let c: Awaited<ReturnType<typeof client>>;
@@ -107,7 +107,7 @@ describe('permanent deletion transactions', () => {
   });
   it('allows deleting a child hidden by an archived ancestor without restoring that ancestor', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
-    await c.repo.archiveEpic(epic, true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     await deleteEntities(c.repo, await prepareDeletion(c.repo, { kind: 'task', entity: task }));
     expect(await exists('tasks', task.id)).toBe(false);
     expect(await exists('stories', story.id)).toBe(true);
@@ -219,7 +219,7 @@ describe('permanent deletion transactions', () => {
   });
   it('refuses offline deletion without queuing work', async () => {
     const { epic } = await hierarchy(c.repo);
-    await c.repo.archiveEpic(epic, true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     const target = { kind: 'epic' as const, entity: await read<Epic>(c.db, 'epics', epic.id) };
     const plan = await prepareDeletion(c.repo, target);
     vi.stubGlobal('navigator', { onLine: false });
@@ -231,7 +231,7 @@ describe('permanent deletion transactions', () => {
   });
   it('rejects an old parent confirmation after a child was separately deleted, leaving the remaining group intact', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
-    await c.repo.archiveEpic(epic, true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     const plan = await prepareDeletion(c.repo, {
       kind: 'epic',
       entity: await read<Epic>(c.db, 'epics', epic.id),
@@ -245,7 +245,7 @@ describe('permanent deletion transactions', () => {
   });
   it('rejects deletion if the archived ancestor that made a child eligible was restored', async () => {
     const { epic, task } = await hierarchy(c.repo);
-    await c.repo.archiveEpic(epic, true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     const plan = await prepareDeletion(c.repo, { kind: 'task', entity: task });
     await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), false);
     await expect(deleteEntities(c.repo, plan)).rejects.toBeInstanceOf(ConflictError);
@@ -255,7 +255,7 @@ describe('permanent deletion transactions', () => {
     const id = await c.repo.createEpic({ title: 'Large group' }, 1024);
     for (let i = 0; i <= MAX_DELETE_STORIES; i++)
       await c.repo.createStory({ title: `Story ${i}`, epicId: id, status: 'active' });
-    await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', id), true);
+    await archiveEpicWithOpenWork(c.repo, id);
     await expect(
       prepareDeletion(c.repo, { kind: 'epic', entity: await read<Epic>(c.db, 'epics', id) }),
     ).rejects.toThrow('too large');

@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { client, list, read, resetData } from '../integration/helpers';
-import type { Epic, Task } from '../../src/domain/types';
+import { archiveEpicWithOpenWork, client, list, read, resetData } from '../integration/helpers';
+import type { Task } from '../../src/domain/types';
 import { compareOrder } from '../../src/domain/selectors';
 async function dragTaskTo(page: Page, title: string, destination: Locator) {
   const source = await page.getByRole('button', { name: title, exact: true }).boundingBox();
@@ -92,7 +92,7 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
     await expect(
       page.locator('.kpi').filter({ hasText: 'Task completion ratio' }).locator('strong'),
     ).toHaveText('33%');
-    await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', a), true);
+    await archiveEpicWithOpenWork(c.repo, a);
     await expect(
       page.locator('.kpi').filter({ hasText: 'Task completion ratio' }).locator('strong'),
     ).toHaveText('0%');

@@ -1,5 +1,5 @@
 import type { Task, Workspace } from './types';
-import { visibleTasks } from './selectors';
+import { visibleStories, visibleTasks } from './selectors';
 import { resolveTaskStatusTimes } from './task-status-times';
 export interface TaskPeriodMetrics {
   tasksCreated: number;
@@ -22,13 +22,15 @@ export function taskPeriodMetrics(tasks: Task[], start: Date, end: Date): TaskPe
 export function tasksInPeriod(tasks: Task[], start: Date, end: Date) {
   return tasks.filter((task) => Object.values(taskPeriodMetrics([task], start, end)).some(Boolean));
 }
+// Archived Epics are finished work, so only active Stories under active Epics count.
+export function activeStoryCount(data: Workspace) {
+  return visibleStories(data).filter((s) => s.status === 'active').length;
+}
 export function currentMetrics(data: Workspace) {
   const tasks = visibleTasks(data);
   const done = tasks.filter((t) => t.status === 'done').length;
-  const epicIds = new Set(data.epics.map((epic) => epic.id));
   return {
-    activeStories: data.stories.filter((s) => s.status === 'active' && epicIds.has(s.epicId))
-      .length,
+    activeStories: activeStoryCount(data),
     todo: tasks.filter((t) => t.status === 'todo').length,
     doing: tasks.filter((t) => t.status === 'doing').length,
     done,

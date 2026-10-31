@@ -9,7 +9,9 @@ import {
   doc,
   getDocFromServer,
   getDocs,
+  serverTimestamp,
   terminate,
+  updateDoc,
   type Firestore,
 } from 'firebase/firestore';
 import { signInToEmulator } from '@/features/auth/emulator';
@@ -62,6 +64,11 @@ export async function list<T>(db: Firestore, name: string): Promise<T[]> {
   return (await getDocs(collection(db, 'users', 'demo-owner', name))).docs.map(
     (d) => d.data() as T,
   );
+}
+// Simulates an Epic archived before archiving required finished work. Rules cannot
+// enumerate descendants, so such Epics can still exist and need ancestor guards.
+export async function archiveEpicWithOpenWork(repo: Repository, epicId: string) {
+  await updateDoc(repo.ref('epics', epicId), { status: 'archived', updatedAt: serverTimestamp() });
 }
 export async function hierarchy(repo: Repository) {
   const eid = await repo.createEpic({ title: 'Learn 日本語' }, 1024);

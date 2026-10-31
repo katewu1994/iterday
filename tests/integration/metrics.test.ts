@@ -8,7 +8,7 @@ it('matches the board current state while keeping latest status timestamps after
   await resetData();
   const c = await client();
   try {
-    const { task, epic } = await hierarchy(c.repo);
+    const { task, story, epic } = await hierarchy(c.repo);
     let current = task;
     for (const status of ['done', 'doing', 'done'] as const) {
       await moveTask(c.repo, current, status, []);
@@ -28,6 +28,7 @@ it('matches the board current state while keeping latest status timestamps after
         tasks: await list(c.db, 'tasks'),
       }),
     ).toMatchObject({ done: 1, ratio: 1 });
+    await c.repo.setStoryStatus(story, 'completed');
     await c.repo.archiveEpic(epic, true);
     expect(
       currentMetrics({

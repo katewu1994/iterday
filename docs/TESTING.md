@@ -31,6 +31,7 @@ Vite stores optimized dependencies in each checkout's `.cache/vite/`. This keeps
 - Legacy Tasks recover latest times from read-only logs, using nanosecond ordering; newer per-Task fields win. Regular `updatedAt` is never treated as a status timestamp. Reopening a legacy Done Task preserves its known completion time.
 - Rules require valid initial timestamps and reject absent, forged, future, wrong-type, removed or extra status timestamps. All new activity log writes, updates and deletes are denied.
 - Owner SDK writes cannot edit or create descendants whose ancestors are archived in the final atomic state; moving to or from such parents is also rejected. Restore ancestors first; Story restoration requires a chosen status.
+- Archiving an Epic is rejected while any non-archived Story is not Completed or any non-archived Task is not Done, including a Task restored concurrently after the scope query. Tests that need an archived ancestor with open work write the Epic status directly to simulate data archived before this requirement.
 - Global column order remains valid after applying and clearing filters. An eight-Story/eight-Epic reorder stays within the Rules access budget.
 - Task due dates and Review keys reject invalid calendar dates, including non-leap century years. Malformed stored due dates do not crash the UI.
 - Period statistics count surviving Tasks once per latest status time, including archives. Deletes remove Tasks from live metrics; saved Review text and snapshots remain.

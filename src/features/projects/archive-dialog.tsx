@@ -57,7 +57,9 @@ export function ArchiveDialog({ target, onClose }: { target: ArchiveTarget; onCl
       description={
         target.restore
           ? 'Restore the parent first. Individually archived children will stay archived.'
-          : 'This item will leave active views. Its history stays available and you can restore it later.'
+          : target.kind === 'epic'
+            ? 'Every Story must be Completed and every task Done, unless archived. The Epic will leave active views and you can restore it later.'
+            : 'This item will leave active views. Its history stays available and you can restore it later.'
       }
     >
       <p className="archive-title">{target.entity.title}</p>

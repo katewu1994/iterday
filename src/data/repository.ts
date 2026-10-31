@@ -1,8 +1,11 @@
 import {
   collection,
   doc,
+  limit,
+  query,
   runTransaction as firestoreTransaction,
   serverTimestamp,
+  where,
   type DocumentReference,
   type Firestore,
   type Transaction,
@@ -17,7 +20,11 @@ import type {
   Task,
 } from '@/domain/types';
 import { dateSchema, epicTagColorSchema, titleSchema } from '@/domain/validation';
-import { notifyDataChanged } from './query-client';
+import { notifyDataChanged, readQuery } from './query-client';
+import { chunks } from './queries';
+
+// Bounds the documents an Epic archive transaction re-reads.
+export const MAX_EPIC_ARCHIVE_SCOPE = 500;
 
 export class ConflictError extends Error {
   constructor() {
@@ -66,11 +73,14 @@ export function cleanTaskInput(input: TaskInput) {
     dueDate: dateSchema.parse(input.dueDate ?? '') || null,
   };
 }
-export async function runTransaction<T>(db: Firestore, operation: (tx: Transaction) => Promise<T>) {
+function requireOnline() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false)
     throw new Error(
       'The workspace is offline. Reconnect and retry. Your input is kept; nothing was queued.',
     );
+}
+export async function runTransaction<T>(db: Firestore, operation: (tx: Transaction) => Promise<T>) {
+  requireOnline();
   const result = await firestoreTransaction(db, operation);
   notifyDataChanged();
   return result;
@@ -160,13 +170,78 @@ export class Repository {
       tx.update(ref, { ...fields, updatedAt: serverTimestamp() });
     });
   }
+  // Every Story and Task of the Epic, including archived ones: restoring an archived
+  // child does not touch the Epic, so the transaction must re-read it.
+  async epicArchiveScope(epicId: string) {
+    requireOnline();
+    const stories = await readQuery(
+      query(
+        collection(this.db, 'users', this.uid, 'stories'),
+        where('epicId', '==', epicId),
+        limit(MAX_EPIC_ARCHIVE_SCOPE + 1),
+      ),
+    );
+    const storyIds = stories.docs.map((snap) => snap.id);
+    const tasks = await Promise.all(
+      chunks(storyIds).map((ids) =>
+        readQuery(
+          query(
+            collection(this.db, 'users', this.uid, 'tasks'),
+            where('storyId', 'in', ids),
+            limit(MAX_EPIC_ARCHIVE_SCOPE + 1),
+          ),
+        ),
+      ),
+    );
+    const taskIds = tasks.flatMap((snapshot) => snapshot.docs.map((snap) => snap.id));
+    if (storyIds.length + taskIds.length > MAX_EPIC_ARCHIVE_SCOPE)
+      throw new Error(
+        'This Epic has too many Stories and Tasks to check in one operation. Delete some first.',
+      );
+    return { storyIds, taskIds };
+  }
   async archiveEpic(baseline: Epic, archived: boolean) {
+    const scope = archived ? await this.epicArchiveScope(baseline.id) : null;
     await runTransaction(this.db, async (tx) => {
       const ref = this.ref('epics', baseline.id);
       const current = await this.read<Epic>(tx, ref);
+      // Adding or moving a Story/Task into this Epic touches its updatedAt,
+      // so the baseline check also rejects a scope that missed new children.
       assertBaseline(current, baseline);
       const status = archived ? 'archived' : 'active';
-      if (current.status !== status) tx.update(ref, { status, updatedAt: serverTimestamp() });
+      if (current.status === status) return;
+      if (scope) {
+        const [stories, tasks] = await Promise.all([
+          Promise.all(scope.storyIds.map((id) => tx.get(this.ref('stories', id)))),
+          Promise.all(scope.taskIds.map((id) => tx.get(this.ref('tasks', id)))),
+        ]);
+        const storyIds = new Set<string>();
+        let openStories = 0;
+        for (const snap of stories) {
+          if (!snap.exists()) continue;
+          const story = snap.data() as Story;
+          if (story.epicId !== baseline.id) throw new ConflictError();
+          storyIds.add(snap.id);
+          if (story.status !== 'archived' && story.status !== 'completed') openStories++;
+        }
+        let openTasks = 0;
+        for (const snap of tasks) {
+          if (!snap.exists()) continue;
+          const task = snap.data() as Task;
+          if (!storyIds.has(task.storyId)) throw new ConflictError();
+          if (!task.archivedAt && task.status !== 'done') openTasks++;
+        }
+        const open = [
+          openTasks && `${openTasks} task${openTasks === 1 ? ' is' : 's are'} not Done`,
+          openStories &&
+            `${openStories} Stor${openStories === 1 ? 'y is' : 'ies are'} not Completed`,
+        ].filter(Boolean);
+        if (open.length)
+          throw new Error(
+            `Finish this Epic before archiving it: ${open.join(' and ')}. Complete or archive them first.`,
+          );
+      }
+      tx.update(ref, { status, updatedAt: serverTimestamp() });
     });
   }
   async createStory(input: StoryInput, op = this.newId()) {

@@ -74,7 +74,7 @@ describe('latest status metrics', () => {
       }).doing,
     ).toBeUndefined();
   });
-  it('counts active Stories across Epic statuses while archives still hide current tasks', () => {
+  it('counts active Stories only under active Epics while archives hide current tasks', () => {
     const data = {
       epics: [{ id: 'e', status: 'active' } as Epic],
       stories: [{ id: 's', epicId: 'e', status: 'active' } as Story],
@@ -82,7 +82,8 @@ describe('latest status metrics', () => {
     };
     expect(currentMetrics(data)).toMatchObject({ done: 1, ratio: 1, activeStories: 1 });
     data.epics[0].status = 'archived';
-    expect(currentMetrics(data)).toMatchObject({ done: 0, ratio: null, activeStories: 1 });
+    expect(currentMetrics(data)).toMatchObject({ done: 0, ratio: null, activeStories: 0 });
+    data.epics[0].status = 'active';
     for (const status of ['backlog', 'paused', 'completed', 'archived'] as const) {
       data.stories[0].status = status;
       expect(currentMetrics(data).activeStories).toBe(0);

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { serverTimestamp, updateDoc } from 'firebase/firestore';
 import { moveTask } from '@/data/task-mutations';
 import { compareOrder } from '@/domain/selectors';
-import type { Epic, Task } from '@/domain/types';
-import { client, hierarchy, list, read, resetData } from './helpers';
+import type { Task } from '@/domain/types';
+import { archiveEpicWithOpenWork, client, hierarchy, list, read, resetData } from './helpers';
 let c: Awaited<ReturnType<typeof client>>;
 beforeEach(async () => {
   await resetData();
@@ -106,7 +106,7 @@ describe('atomic board mutations', () => {
       moveTask(c.repo, task, 'todo', column, { anchorId: id, side: 'after' }),
     ).rejects.toThrow('changed');
     expect((await read<Task>(c.db, 'tasks', task.id)).sortOrder).toBe(1024);
-    await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), true);
+    await archiveEpicWithOpenWork(c.repo, epic.id);
     await expect(moveTask(c.repo, task, 'done', [])).rejects.toThrow('Restore the Epic');
     expect((await read<Task>(c.db, 'tasks', task.id)).status).toBe('todo');
     expect(await list(c.db, 'activity_logs')).toHaveLength(0);

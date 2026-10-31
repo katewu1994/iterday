@@ -5,7 +5,7 @@ import { serverTimestamp, updateDoc, type Firestore } from 'firebase/firestore';
 import { ConflictError, Repository, type TaskInput } from '@/data/repository';
 import { moveTask, saveTask } from '@/data/task-mutations';
 import type { Task } from '@/domain/types';
-import { hierarchy, list, read } from './helpers';
+import { archiveEpicWithOpenWork, hierarchy, list, read } from './helpers';
 
 let env: RulesTestEnvironment;
 let repo: Repository;
@@ -127,7 +127,7 @@ describe('editing task fields and status atomically', () => {
     async (side) => {
       const original = await hierarchy(repo);
       const destination = await hierarchy(repo);
-      await repo.archiveEpic((side === 'original' ? original : destination).epic, true);
+      await archiveEpicWithOpenWork(repo, (side === 'original' ? original : destination).epic.id);
       await expect(
         saveTask(
           repo,

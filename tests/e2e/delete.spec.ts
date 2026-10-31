@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { client, hierarchy, list, read, resetData } from '../integration/helpers';
+import {
+  archiveEpicWithOpenWork,
+  client,
+  hierarchy,
+  list,
+  read,
+  resetData,
+} from '../integration/helpers';
 import type { Epic, Task } from '../../src/domain/types';
 
 test('deletes a task from its Board editor only after confirmation and preserves cancelled edits', async ({
@@ -78,7 +85,7 @@ for (const archived of [false, true]) {
         project.getByRole('button', { name: `Delete ${task.title} permanently`, exact: true }),
       ).toBeVisible();
       if (archived) {
-        await c.repo.archiveEpic(await read<Epic>(c.db, 'epics', epic.id), true);
+        await archiveEpicWithOpenWork(c.repo, epic.id);
         await page.getByLabel('Show archived').check();
       }
       await remove().click();
