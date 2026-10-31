@@ -1,18 +1,20 @@
-import { act, render, screen } from '@testing-library/react';
-import { Timestamp } from 'firebase/firestore';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceProvider, useWorkspace } from '@/data/workspace-context';
-import { readLegacyTaskTimes } from '@/data/legacy-task-times';
-import type { Task, TaskStatusTimes } from '@/domain/types';
+import { migrateTaskStatusTimes } from '@/data/status-times-migration';
 
-const subscriptions = vi.hoisted(() => new Map<string, (snapshot: unknown) => Promise<void>>());
-vi.mock('firebase/firestore', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('firebase/firestore')>()),
+const subscriptions = vi.hoisted(() => new Map<string, (snapshot: unknown) => void>());
+vi.mock('firebase/firestore', async (original) => ({
+  ...(await original<typeof import('firebase/firestore')>()),
   collection: (_db: unknown, ...path: string[]) => path.at(-1),
-  onSnapshot: (name: string, _options: unknown, callback: (snapshot: unknown) => Promise<void>) => {
+  query: (name: string) => name,
+}));
+vi.mock('@/data/query-client', () => ({
+  watchQuery: (name: string, callback: (snapshot: unknown) => void) => {
     subscriptions.set(name, callback);
     return () => subscriptions.delete(name);
   },
+  records: () => [],
 }));
 vi.mock('@/lib/firebase', () => ({
   firebaseRuntime: { client: { db: {}, config: { emulator: false } } },
@@ -22,112 +24,68 @@ vi.mock('@/features/auth/auth-context', () => {
   const user = { uid: 'demo-owner' };
   return { useAuth: () => ({ user }) };
 });
-vi.mock('@/data/legacy-task-times', () => ({ readLegacyTaskTimes: vi.fn() }));
-
-const createdAt = Timestamp.fromMillis(1);
-const task: Task = {
-  id: 't',
-  title: 'Task',
-  storyId: 's',
-  status: 'todo',
-  priority: 'medium',
-  sortOrder: 1024,
-  createdAt,
-  updatedAt: createdAt,
-};
+vi.mock('@/data/status-times-migration', () => ({ migrateTaskStatusTimes: vi.fn() }));
 function Probe() {
   const { data } = useWorkspace();
-  return (
-    <p>
-      {data.tasks
-        .map((task) => `${task.title}:${task.statusChangedAt?.done?.toMillis() ?? 'none'}`)
-        .join(',')}
-    </p>
+  return <p>Catalog ready; {data.tasks.length} global tasks</p>;
+}
+beforeEach(() => {
+  subscriptions.clear();
+  vi.clearAllMocks();
+  vi.mocked(migrateTaskStatusTimes).mockResolvedValue(undefined);
+});
+it('gates the catalog on migration and never subscribes to global Tasks or logs', async () => {
+  let resolve!: () => void;
+  vi.mocked(migrateTaskStatusTimes).mockReturnValue(
+    new Promise((done) => {
+      resolve = done;
+    }),
   );
-}
-function emit(name: string, tasks: Task[] = []) {
-  return subscriptions.get(name)!({
-    metadata: { fromCache: false },
-    docs: tasks.map((task) => ({ id: task.id, data: () => task })),
-  });
-}
-async function start() {
   render(
     <WorkspaceProvider>
       <Probe />
     </WorkspaceProvider>,
   );
+  expect(subscriptions.size).toBe(0);
   await act(async () => {
-    await emit('epics');
-    await emit('stories');
+    resolve();
   });
-}
-beforeEach(() => {
-  subscriptions.clear();
-  vi.clearAllMocks();
-});
-
-it('skips legacy reads for new Tasks with all three timestamp slots', async () => {
-  await start();
-  await act(async () => {
-    await emit('tasks', [
-      { ...task, statusChangedAt: { todo: createdAt, doing: null, done: null } },
-    ]);
+  expect([...subscriptions.keys()]).toEqual(['epics', 'stories']);
+  act(() => {
+    subscriptions.get('epics')!({});
+    subscriptions.get('stories')!({});
   });
-  expect(screen.getByText('Task:none')).toBeInTheDocument();
-  expect(readLegacyTaskTimes).not.toHaveBeenCalled();
+  expect(screen.getByText('Catalog ready; 0 global tasks')).toBeInTheDocument();
 });
-
-it('reads legacy data once and applies it only to the newest task snapshot', async () => {
-  let resolve!: (times: Map<string, TaskStatusTimes>) => void;
-  vi.mocked(readLegacyTaskTimes).mockReturnValue(
+it('shows migration failures and leaves incomplete data unavailable', async () => {
+  vi.mocked(migrateTaskStatusTimes).mockRejectedValue(new Error('Upgrade interrupted'));
+  render(
+    <WorkspaceProvider>
+      <Probe />
+    </WorkspaceProvider>,
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Upgrade interrupted');
+  expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument();
+  expect(subscriptions.size).toBe(0);
+});
+it('aborts obsolete migration work and ignores its result after unmount', async () => {
+  let resolve!: () => void;
+  vi.mocked(migrateTaskStatusTimes).mockReturnValue(
     new Promise((done) => {
       resolve = done;
     }),
   );
-  await start();
-  act(() => {
-    void emit('tasks', [task]);
-    void emit('tasks', [
-      { ...task, title: 'Latest', statusChangedAt: { done: Timestamp.fromMillis(3) } },
-    ]);
-  });
-  await act(async () => {
-    resolve(new Map([['t', { done: Timestamp.fromMillis(2) }]]));
-  });
-  expect(screen.getByText('Latest:3')).toBeInTheDocument();
-  expect(readLegacyTaskTimes).toHaveBeenCalledTimes(1);
-});
-
-it('does not surface a failed obsolete legacy read after all legacy Tasks have disappeared', async () => {
-  let reject!: (error: Error) => void;
-  vi.mocked(readLegacyTaskTimes).mockReturnValue(
-    new Promise((_resolve, fail) => {
-      reject = fail;
-    }),
+  const view = render(
+    <WorkspaceProvider>
+      <Probe />
+    </WorkspaceProvider>,
   );
-  await start();
-  act(() => {
-    void emit('tasks', [task]);
-  });
+  await waitFor(() => expect(migrateTaskStatusTimes).toHaveBeenCalledOnce());
+  const signal = vi.mocked(migrateTaskStatusTimes).mock.calls[0][2]!;
+  view.unmount();
+  expect(signal.aborted).toBe(true);
   await act(async () => {
-    await emit('tasks', [
-      { ...task, title: 'New', statusChangedAt: { todo: createdAt, doing: null, done: null } },
-    ]);
+    resolve();
   });
-  await act(async () => {
-    reject(new Error('Legacy request failed'));
-  });
-  expect(screen.getByText('New:none')).toBeInTheDocument();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-});
-
-it('reports required legacy data failures instead of showing incomplete times as success', async () => {
-  vi.mocked(readLegacyTaskTimes).mockRejectedValue(new Error('Legacy request failed'));
-  await start();
-  await act(async () => {
-    await emit('tasks', [task]);
-  });
-  expect(screen.getByRole('alert')).toHaveTextContent('Legacy request failed');
-  expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument();
+  expect(subscriptions.size).toBe(0);
 });

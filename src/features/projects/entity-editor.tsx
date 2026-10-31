@@ -8,11 +8,12 @@ import { Input, Textarea } from '@/components/ui/input';
 import { ErrorMessage } from '@/components/feedback';
 import { TaskStatusTimes } from '@/components/task-status-times';
 import { useWorkspace } from '@/data/workspace-context';
+import { nextTaskOrder } from '@/data/global-task-order';
 import { saveTask } from '@/data/task-mutations';
 import type { DeletionTarget } from '@/data/entity-deletion';
 import { DeleteDialog } from './delete-dialog';
 import { editorSchema, errorMessage, type EditorValues } from '@/domain/validation';
-import { visibleStories, visibleTasks } from '@/domain/selectors';
+import { visibleStories } from '@/domain/selectors';
 import {
   storyStatuses,
   epicTagColors,
@@ -90,25 +91,8 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
       } else {
         const input = { ...values, storyId: values.parentId };
         if (baseline)
-          await saveTask(
-            repo,
-            baseline as Task,
-            input,
-            values.taskStatus,
-            visibleTasks(data).filter((task) => task.status === values.taskStatus),
-            operation,
-          );
-        else
-          await repo.createTask(
-            input,
-            Math.max(
-              0,
-              ...visibleTasks(data)
-                .filter((t) => t.status === 'todo')
-                .map((t) => t.sortOrder),
-            ) + 1024,
-            operation,
-          );
+          await saveTask(repo, baseline as Task, input, values.taskStatus, undefined, operation);
+        else await repo.createTask(input, await nextTaskOrder(repo), operation);
       }
       onClose();
     } catch (e) {

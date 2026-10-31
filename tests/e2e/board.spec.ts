@@ -27,7 +27,9 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
     await page.getByLabel('Filter by Epic').selectOption(a);
     await expect(page.getByRole('article', { name: 'B1', exact: true })).toHaveCount(0);
     await page.getByRole('article', { name: 'A2', exact: true }).focus();
-    await page.keyboard.press('Space');
+    // KeyboardSensor installs its document listener on the next timer turn.
+    // Hold the activation key like a user so ArrowUp cannot race that attachment.
+    await page.keyboard.press('Space', { delay: 100 });
     await expect(page.getByRole('article', { name: 'A2', exact: true })).toHaveAttribute(
       'data-dragging',
       'true',

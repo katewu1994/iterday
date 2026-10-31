@@ -115,6 +115,9 @@ jobs:
           --config firebase.production.local.json
           --only firestore:rules,firestore:indexes
           --non-interactive
+      - name: Wait for required indexes
+        if: steps.revision.outputs.current == 'true'
+        run: node scripts/wait-firestore-indexes.mjs
       - name: Deploy Hosting
         if: steps.revision.outputs.current == 'true'
         run: >-

@@ -7,9 +7,9 @@ This document defines test boundaries and commands. Record actual command result
 | Layer             | Responsibility                                                                                                              | Command                  |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | Static            | Strict TypeScript, React hooks, lint, production bundling                                                                   | `npm run check`          |
-| Unit              | Calendar boundaries, latest status metrics, ancestor visibility, stable ordering, form validation                                   | `npm run test`           |
+| Unit              | Calendar boundaries, latest status metrics, ancestor visibility, stable ordering, form validation                           | `npm run test`           |
 | Rules             | Actual deployed-rule syntax and SDK requests by owner, other user, anonymous user, cross-path and malformed writes          | `npm run test:emulator`  |
-| Integration       | Google-provider emulator identity, transactions, conflicts, atomic status timestamps, restore and persistent reviews                     | `npm run test:emulator`  |
+| Integration       | Google-provider emulator identity, transactions, conflicts, atomic status timestamps, restore and persistent reviews        | `npm run test:emulator`  |
 | Browser           | Login and reload, hierarchical CRUD, board controls, reviews, responsive and keyboard interaction                           | `npm run test:e2e`       |
 | Built browser app | The same desktop/mobile flows plus all-page layout, dark appearance, reduced motion and dialog focus, using compiled assets | `npm run test:e2e:build` |
 | Hosting           | Real static server and SPA fallback for a nested route                                                                      | `npm run test:hosting`   |
@@ -47,3 +47,13 @@ Vite stores optimized dependencies in each checkout's `.cache/vite/`. This keeps
 ## External release gate
 
 Emulator Google authentication is simulated. Real Google OAuth, mobile browser restrictions, authorized domains, cross-device cloud synchronization, production concurrency and actual Firestore query/index readiness must be verified separately after the user creates a project. Firestore Emulator does not enforce composite indexes. No local pass replaces these checks.
+
+## Reproducible scale baseline
+
+Run `npm run test:performance` with the normal Node/toolchain and Chrome used by Playwright. The wrapper creates a disposable source snapshot, uses fixed demo identities, separate Auth (9299) / Firestore (8280) / preview (5284) ports, and excludes personal environment files and existing Emulator exports. Stop any other performance run using these ports first. It never connects to a production project. Data is seeded through the authenticated client SDK under the actual Owner Rules; no Admin bypass or relaxed seeding Rules are used.
+
+Both 1,000 and 10,000 Task workloads are generated, divided across the three statuses. The benchmark records full-collection SDK-read cost as a comparison, then measures the built SPA's Board readiness, delivered document count, edit-save and drag-save time. It asserts bounded first-page delivery and exact Overview totals. All timestamps are real Emulator commit times, so this is a same-day burst workload, not fabricated historical data. Review period tests separately verify archived inclusion, deduplication and empty ranges.
+
+JSON results and failure traces are copied to `.cache/performance/` and remain ignored. The temporary workspace is removed after completion; normal `.firebase/data` is untouched. Delivered documents are application payload counts, not billed reads; timings include browser interaction and local process contention and do not establish a production latency SLA.
+
+Integration regressions exercise multiple cursor pages, invalidation after archive, unseen global neighbors, global append/create positions, period queries, interrupted/concurrent migration, archived ancestry, Rules rejection of forged migration fields, and zero Task/log collection reads after migration. Production composite indexes and real-network/multi-device behavior still require an authorized deployment and separate verification.

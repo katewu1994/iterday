@@ -17,6 +17,7 @@ import type {
   Task,
 } from '@/domain/types';
 import { dateSchema, epicTagColorSchema, titleSchema } from '@/domain/validation';
+import { notifyDataChanged } from './query-client';
 
 export class ConflictError extends Error {
   constructor() {
@@ -70,7 +71,9 @@ export async function runTransaction<T>(db: Firestore, operation: (tx: Transacti
     throw new Error(
       'The workspace is offline. Reconnect and retry. Your input is kept; nothing was queued.',
     );
-  return firestoreTransaction(db, operation);
+  const result = await firestoreTransaction(db, operation);
+  notifyDataChanged();
+  return result;
 }
 
 export class Repository {
@@ -260,6 +263,7 @@ export class Repository {
         dueDate,
         status: 'todo',
         statusChangedAt: { todo: serverTimestamp(), doing: null, done: null },
+        statusTimesVersion: 1,
         sortOrder,
         completedAt: null,
         archivedAt: null,

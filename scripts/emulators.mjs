@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 
 const mode = process.argv[2] ?? 'start';
-if (!['start', 'test', 'e2e', 'e2e-built', 'smoke'].includes(mode))
+if (!['start', 'test', 'e2e', 'e2e-built', 'smoke', 'performance'].includes(mode))
   throw new Error('Unknown emulator mode');
 await mkdir('.firebase', { recursive: true });
 const rules = await readFile('firestore.rules', 'utf8');
@@ -26,7 +26,14 @@ await writeFile(
       hosting: { ...base.hosting, public: '../dist' },
       emulators: {
         auth: { host: '127.0.0.1', port: 9099 },
-        firestore: { host: '127.0.0.1', port: 8080 },
+        firestore: {
+          host: '127.0.0.1',
+          port: 8080,
+          ...(mode === 'performance' ? { websocketPort: 9184 } : {}),
+        },
+        ...(mode === 'performance'
+          ? { hub: { host: '127.0.0.1', port: 4484 }, logging: { host: '127.0.0.1', port: 4584 } }
+          : {}),
         hosting: { host: '127.0.0.1', port: 5005 },
         ui: { enabled: mode === 'start', host: '127.0.0.1', port: 4000 },
         singleProjectMode: true,
@@ -55,11 +62,13 @@ if (mode === 'start') {
   args.push('--export-on-exit', '.firebase/data');
 } else
   args.push(
-    mode === 'test'
-      ? 'npm run test:integration'
-      : mode.startsWith('e2e')
-        ? 'npx playwright test'
-        : 'node scripts/smoke.mjs',
+    mode === 'performance'
+      ? 'npx --no-install playwright test --config=playwright.performance.config.ts'
+      : mode === 'test'
+        ? 'npm run test:integration'
+        : mode.startsWith('e2e')
+          ? 'npx --no-install playwright test'
+          : 'node scripts/smoke.mjs',
   );
 const child = spawn(resolve('node_modules/.bin/firebase'), args, {
   // Keep the CLI out of the wrapper's terminal signal group so Ctrl+C is forwarded once.

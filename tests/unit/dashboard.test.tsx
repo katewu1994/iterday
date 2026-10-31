@@ -10,6 +10,40 @@ import type { Workspace } from '@/domain/types';
 vi.mock('@/data/workspace-context', () => ({ useWorkspace: vi.fn() }));
 vi.mock('@/lib/use-today', () => ({ useToday: () => '2026-10-28' }));
 
+vi.mock('@/data/use-task-queries', () => ({
+  useRelatedWorkspace: (_repo: unknown, data: Workspace) => ({ data, ready: true, error: null }),
+  useTaskPages: () => ({
+    items: useWorkspace().data.tasks,
+    ready: true,
+    hasMore: false,
+    loading: false,
+    error: null,
+  }),
+}));
+vi.mock('@/data/use-query-data', () => ({
+  usePagedQueries: () => ({
+    items: useWorkspace().data.tasks,
+    ready: true,
+    hasMore: false,
+    loading: false,
+    error: null,
+  }),
+}));
+vi.mock('@/data/queries', () => ({ dueTaskQueries: () => [] }));
+vi.mock('@/data/dashboard-queries', () => ({
+  useDashboardCounts: () => ({
+    current: { doing: 3, todo: 0, done: 0, total: 3, ratio: 0 },
+    weekly: { done: 0 },
+    chart: [],
+    ready: true,
+    loading: false,
+    updatedAt: new Date(),
+    error: null,
+    refresh: vi.fn(),
+  }),
+}));
+vi.mock('@/features/dashboard/project-progress', () => ({ ProjectProgress: () => null }));
+
 it('keeps the dashboard usable with invalid stored due dates and excludes them from upcoming dates', () => {
   const clocks = { createdAt: Timestamp.fromMillis(1), updatedAt: Timestamp.fromMillis(1) };
   const data: Workspace = {

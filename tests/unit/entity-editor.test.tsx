@@ -10,6 +10,7 @@ import type { Repository } from '@/data/repository';
 import type { Task, Workspace } from '@/domain/types';
 
 vi.mock('@/data/workspace-context', () => ({ useWorkspace: vi.fn() }));
+vi.mock('@/data/global-task-order', () => ({ nextTaskOrder: vi.fn(async () => 1024) }));
 vi.mock('@/data/task-mutations', () => ({ saveTask: vi.fn() }));
 vi.mock('@/data/entity-deletion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/entity-deletion')>()),
@@ -135,7 +136,7 @@ describe('deleting from an editor', () => {
         dueDate: '2026-12-31',
       }),
       'doing',
-      [neighbor],
+      undefined,
       'stable-operation',
     );
   });
@@ -232,7 +233,7 @@ describe('task editor status saves', () => {
         storyId: 's',
       }),
       'doing',
-      [neighbor],
+      undefined,
       'stable-operation',
     );
     await user.click(screen.getByRole('button', { name: 'Save changes' }));

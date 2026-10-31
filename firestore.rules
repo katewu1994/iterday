@@ -65,15 +65,49 @@ service cloud.firestore {
         && d.keys().hasOnly(['id','epicId','title','description','status','createdAt','updatedAt','lastOperationId'])
         && identity(d,id) && title(d) && storyStatus(d.status) && operation(d) && liveEpic(uid,d.epicId) && clocks(d);
     }
-    function validTask(d, id, uid) {
+    function validTaskFields(d, id) {
       return d.keys().hasAll(['id','storyId','title','status','priority','sortOrder','createdAt','updatedAt'])
-        && d.keys().hasOnly(['id','storyId','title','description','status','priority','dueDate','sortOrder','completedAt','archivedAt','createdAt','updatedAt','statusChangedAt','lastOperationId'])
-        && identity(d,id) && title(d) && taskStatus(d.status) && d.storyId is string && liveStory(uid,d.storyId) && order(d) && clocks(d)
+        && d.keys().hasOnly(['id','storyId','title','description','status','priority','dueDate','sortOrder','completedAt','archivedAt','createdAt','updatedAt','statusChangedAt','lastOperationId','statusTimesVersion','legacyStatusSources'])
+        && identity(d,id) && title(d) && taskStatus(d.status) && d.storyId is string && order(d)
+        && d.createdAt is timestamp && d.updatedAt is timestamp
+        && d.get('statusTimesVersion',1) == 1
+        && (!('statusTimesVersion' in d) || ('archivedAt' in d && d.statusChangedAt.keys().hasAll(['todo','doing','done'])))
+        && d.get('legacyStatusSources',{}) is map && d.get('legacyStatusSources',{}).keys().hasOnly(['todo','doing','done'])
         && operation(d) && validStatusTimes(d.get('statusChangedAt',{}), d.createdAt)
         && d.priority in ['low','medium','high']
         && (d.get('dueDate',null) == null || calendarDate(d.dueDate))
         && (d.get('archivedAt',null) == null || d.archivedAt is timestamp)
         && ((d.status == 'done' && d.get('completedAt',null) is timestamp) || (d.status != 'done' && d.get('completedAt',null) == null));
+    }
+    function validTask(d, id, uid) {
+      return validTaskFields(d,id) && liveStory(uid,d.storyId) && clocks(d);
+    }
+    function migrationSource(uid, id, d, status, fallback) {
+      let source = d.get('legacyStatusSources',{}).get(status,'');
+      let event = get(/databases/$(database)/documents/users/$(uid)/activity_logs/$(source)).data;
+      return source is string && source.size() > 0 && source.size() <= 128
+        && event.entityId == id && event.type == 'task_status_changed' && event.toStatus == status
+        && event.occurredAt == d.statusChangedAt[status]
+        && (fallback == null || event.occurredAt > fallback);
+    }
+    function migratedSlot(uid, id, d, status, fallback) {
+      let before = resource.data.get('statusChangedAt',{});
+      let sources = d.get('legacyStatusSources',{});
+      return status in before ? d.statusChangedAt[status] == before[status] && !(status in sources)
+        : (status in sources ? migrationSource(uid,id,d,status,fallback) : d.statusChangedAt[status] == fallback);
+    }
+    function migratedTask(uid, id, d) {
+      return !('statusTimesVersion' in resource.data) && d.statusTimesVersion == 1
+        && validTaskFields(d,id) && d.statusChangedAt.keys().hasAll(['todo','doing','done'])
+        && d.diff(resource.data).affectedKeys().hasOnly(['statusChangedAt','statusTimesVersion','legacyStatusSources','archivedAt'])
+        && 'archivedAt' in d && d.archivedAt == resource.data.get('archivedAt',null)
+        && migratedSlot(uid,id,d,'todo',resource.data.createdAt)
+        && migratedSlot(uid,id,d,'doing',null)
+        && migratedSlot(uid,id,d,'done',resource.data.get('completedAt',null));
+    }
+    function unchangedMigration(d) {
+      return d.get('statusTimesVersion',null) == resource.data.get('statusTimesVersion',null)
+        && d.get('legacyStatusSources',{}) == resource.data.get('legacyStatusSources',{});
     }
     function validStatusTime(times, key, createdAt) {
       let value = times.get(key,null);
@@ -141,10 +175,12 @@ service cloud.firestore {
     match /users/{uid}/tasks/{id} {
       allow read: if owner(uid);
       allow create: if owner(uid) && validTask(request.resource.data,id,uid) && created(request.resource.data) && request.resource.data.status == 'todo' && request.resource.data.get('archivedAt',null) == null
+        && request.resource.data.get('statusTimesVersion',1) == 1 && request.resource.data.get('legacyStatusSources',{}) == {}
         && initialStatusTimes(request.resource.data) && touchedStory(uid,request.resource.data.storyId);
-      allow update: if owner(uid) && validTask(request.resource.data,id,uid) && unchangedCreated(request.resource.data) && taskTimes(request.resource.data) && changedStatusTime(request.resource.data) && taskRestoreOnly(request.resource.data)
+      allow update: if owner(uid) && (request.resource.data.get('statusTimesVersion',null) != resource.data.get('statusTimesVersion',null)
+        ? migratedTask(uid,id,request.resource.data) : (unchangedMigration(request.resource.data) && validTask(request.resource.data,id,uid) && unchangedCreated(request.resource.data) && taskTimes(request.resource.data) && changedStatusTime(request.resource.data) && taskRestoreOnly(request.resource.data)
         && (request.resource.data.storyId == resource.data.storyId || (liveStory(uid,resource.data.storyId)
-          && touchedStory(uid,resource.data.storyId) && touchedStory(uid,request.resource.data.storyId)));
+          && touchedStory(uid,resource.data.storyId) && touchedStory(uid,request.resource.data.storyId)))));
       allow delete: if owner(uid);
     }
     match /users/{uid}/activity_logs/{id} {

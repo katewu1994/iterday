@@ -1,7 +1,9 @@
 import type { Task } from './types';
 import { compareOrder } from './selectors';
 export interface Placement {
+  end?: boolean;
   anchorId?: string;
+  anchorUpdatedAt?: Task['updatedAt'];
   side?: 'before' | 'after';
 }
 const LIMIT = 1_000_000_000_000_000;

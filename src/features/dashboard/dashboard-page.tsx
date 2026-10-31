@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -13,35 +13,45 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '@/data/workspace-context';
 import { useToday } from '@/lib/use-today';
-import { currentMetrics, taskPeriodMetrics } from '@/domain/metrics';
-import { displayDate, period, shiftDate } from '@/domain/dates';
+import { useDashboardCounts } from '@/data/dashboard-queries';
+import { useTaskPages, useRelatedWorkspace } from '@/data/use-task-queries';
+import { usePagedQueries } from '@/data/use-query-data';
+import { dueTaskQueries } from '@/data/queries';
+import { QueryFeedback } from '@/components/query-feedback';
+import { ProjectProgress } from './project-progress';
+import { displayDate, shiftDate } from '@/domain/dates';
 import { isCalendarDate } from '@/domain/validation';
-import { taskParents, visibleStories, visibleTasks } from '@/domain/selectors';
+import { taskParents, visibleStories } from '@/domain/selectors';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/feedback';
+import { EmptyState, ErrorMessage, Loading } from '@/components/feedback';
 import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
 import type { Task } from '@/domain/types';
 
+const compareDue = (a: Task, b: Task) =>
+  (a.dueDate ?? '').localeCompare(b.dueDate ?? '') || a.id.localeCompare(b.id);
 export default function DashboardPage() {
-  const { data } = useWorkspace();
+  const { data: catalog, repo } = useWorkspace();
+  const related = useRelatedWorkspace(repo, catalog, []);
+  const { data } = related;
   const today = useToday();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
-  const current = currentMetrics(data);
-  const tasks = visibleTasks(data);
+  const [projectsShown, setProjectsShown] = useState(5);
   const stories = visibleStories(data);
-  const week = period('weekly', today);
-  const weekly = taskPeriodMetrics(data.tasks, week.start, week.end);
-  const doing = tasks.filter((t) => t.status === 'doing');
-  const due = tasks
-    .filter(
-      (t) => t.status !== 'done' && isCalendarDate(t.dueDate) && t.dueDate <= shiftDate(today, 7),
-    )
-    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
-  const chart = Array.from({ length: 7 }, (_, i) => {
-    const key = shiftDate(today, i - 6);
-    const range = period('daily', key);
-    return { key, metrics: taskPeriodMetrics(data.tasks, range.start, range.end) };
-  });
+  const ids = stories.map((s) => s.id);
+  const stats = useDashboardCounts(repo, ids, today);
+  const { current, weekly, chart } = stats;
+  const doingPage = useTaskPages(repo, ids, 'doing');
+  const dueKey = JSON.stringify([...ids].sort());
+  const dueQueries = useMemo(
+    () => dueTaskQueries(repo, JSON.parse(dueKey) as string[], shiftDate(today, 7)),
+    [repo, dueKey, today],
+  );
+  const duePage = usePagedQueries<Task>(dueQueries, compareDue);
+  const doing = doingPage.items,
+    due = duePage.items.filter((task) => isCalendarDate(task.dueDate));
+  const activeStories = data.stories.filter(
+    (s) => s.status === 'active' && data.epics.some((e) => e.id === s.epicId),
+  ).length;
   const max = Math.max(1, ...chart.map((d) => d.metrics.done + d.metrics.doing));
   function taskRow(task: Task) {
     const { story, epic } = taskParents(task, data);
@@ -94,13 +104,28 @@ export default function DashboardPage() {
           {stories.length ? 'New Task' : 'New Epic'}
         </Button>
       </header>
+      <div className="section-toolbar">
+        <span className="muted" role="status">
+          {stats.loading
+            ? 'Updating totals…'
+            : stats.updatedAt
+              ? `Totals updated ${stats.updatedAt.toLocaleTimeString()}`
+              : 'Totals unavailable'}
+        </span>
+        <Button size="sm" variant="ghost" onClick={stats.refresh} disabled={stats.loading}>
+          Refresh totals
+        </Button>
+      </div>
+      {(stats.error || related.error) && (
+        <ErrorMessage>{stats.error ?? related.error}</ErrorMessage>
+      )}
       <div className="kpi-grid">
         <div className="kpi">
           <span className="kpi-label">
             <Layers3 size={16} />
             Active Stories
           </span>
-          <strong>{current.activeStories}</strong>
+          <strong>{related.ready ? activeStories : '—'}</strong>
           <small>Across all Epics</small>
         </div>
         <div className="kpi">
@@ -108,15 +133,15 @@ export default function DashboardPage() {
             <Circle size={16} />
             In progress
           </span>
-          <strong>{current.doing}</strong>
-          <small>{current.todo} tasks ready to start</small>
+          <strong>{stats.ready ? current.doing : '—'}</strong>
+          <small>{stats.ready ? current.todo : '—'} tasks ready to start</small>
         </div>
         <div className="kpi">
           <span className="kpi-label">
             <CheckCheck size={16} />
             Latest Done this week
           </span>
-          <strong>{weekly.done}</strong>
+          <strong>{stats.ready ? weekly.done : '—'}</strong>
           <small>Each Task’s latest Done time</small>
         </div>
         <div className="kpi">
@@ -124,13 +149,20 @@ export default function DashboardPage() {
             <CircleCheck size={16} />
             Task completion ratio
           </span>
-          <strong>{current.ratio === null ? 'N/A' : `${Math.round(current.ratio * 100)}%`}</strong>
+          <strong>
+            {!stats.ready
+              ? '—'
+              : current.ratio === null
+                ? 'N/A'
+                : `${Math.round(current.ratio * 100)}%`}
+          </strong>
           <small>
-            {current.done} Done / {current.total} visible tasks
+            {stats.ready ? current.done : '—'} Done / {stats.ready ? current.total : '—'} visible
+            tasks
           </small>
         </div>
       </div>
-      {!data.epics.length && (
+      {!catalog.epics.length && (
         <div className="panel onboarding">
           <EmptyState
             title="No projects yet"
@@ -156,7 +188,7 @@ export default function DashboardPage() {
             </Link>
           </div>
           <p className="panel-subtitle">The tasks you’re working on right now.</p>
-          {doing.length ? (
+          {!doingPage.ready || doingPage.error ? null : doing.length ? (
             <div>{doing.map(taskRow)}</div>
           ) : (
             <div className="quiet-empty">
@@ -167,53 +199,59 @@ export default function DashboardPage() {
               </Link>
             </div>
           )}
+          <QueryFeedback {...doingPage} />
         </section>
         <section className="panel">
           <div className="panel-title">
             <h2>The last 7 days</h2>
             <span className="badge">Latest status times</span>
           </div>
-          <>
-            <div
-              className="activity-chart"
-              role="img"
-              aria-label={chart
-                .map(
-                  (d) => `${d.key}: ${d.metrics.done} latest Done, ${d.metrics.doing} latest Doing`,
-                )
-                .join('; ')}
-            >
-              {chart.map((d) => (
-                <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
-                  <div className="bar-track">
-                    <div
-                      className="bar-doing"
-                      style={{ height: `${(d.metrics.doing / max) * 100}%` }}
-                    />
-                    <div
-                      className="bar-done"
-                      style={{ height: `${(d.metrics.done / max) * 100}%` }}
-                    />
+          {!stats.ready ? (
+            <Loading label="Loading status totals…" />
+          ) : (
+            <>
+              <div
+                className="activity-chart"
+                role="img"
+                aria-label={chart
+                  .map(
+                    (d) =>
+                      `${d.key}: ${d.metrics.done} latest Done, ${d.metrics.doing} latest Doing`,
+                  )
+                  .join('; ')}
+              >
+                {chart.map((d) => (
+                  <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
+                    <div className="bar-track">
+                      <div
+                        className="bar-doing"
+                        style={{ height: `${(d.metrics.doing / max) * 100}%` }}
+                      />
+                      <div
+                        className="bar-done"
+                        style={{ height: `${(d.metrics.done / max) * 100}%` }}
+                      />
+                    </div>
+                    <span>{displayDate(d.key, 'EEE')}</span>
+                    <small>{d.metrics.done + d.metrics.doing}</small>
                   </div>
-                  <span>{displayDate(d.key, 'EEE')}</span>
-                  <small>{d.metrics.done + d.metrics.doing}</small>
-                </div>
-              ))}
-            </div>
-            <div className="chart-legend">
-              <span>
-                <i className="legend-done" />
-                Latest Done
-              </span>
-              <span>
-                <i className="legend-doing" />
-                Latest Doing
-              </span>
-            </div>
-            <p className="chart-note">
-              One latest time per Task and status, including archived Tasks.
-            </p>
-          </>
+                ))}
+              </div>
+              <div className="chart-legend">
+                <span>
+                  <i className="legend-done" />
+                  Latest Done
+                </span>
+                <span>
+                  <i className="legend-doing" />
+                  Latest Doing
+                </span>
+              </div>
+              <p className="chart-note">
+                One latest time per Task and status, including archived Tasks.
+              </p>
+            </>
+          )}
         </section>
       </div>
       <div className="dashboard-grid secondary-grid">
@@ -223,7 +261,10 @@ export default function DashboardPage() {
             <CalendarDays size={17} className="muted" />
           </div>
           <p className="panel-subtitle">Overdue and due within the next 7 days.</p>
-          {due.length ? due.map(taskRow) : <p className="small-empty">No upcoming due dates.</p>}
+          {duePage.ready &&
+            !duePage.error &&
+            (due.length ? due.map(taskRow) : <p className="small-empty">No upcoming due dates.</p>)}
+          <QueryFeedback {...duePage} />
         </section>
         <section className="panel reflect-card">
           <NotebookPen size={23} />
@@ -247,41 +288,15 @@ export default function DashboardPage() {
         <p className="panel-subtitle">Current visible task counts, grouped by Epic and Story.</p>
         {data.epics
           .filter((e) => e.status === 'active')
-          .map((epic) => {
-            const epicStories = stories.filter((s) => s.epicId === epic.id);
-            const epicTasks = tasks.filter((t) => epicStories.some((s) => s.id === t.storyId));
-            const done = epicTasks.filter((t) => t.status === 'done').length;
-            return (
-              <div className="progress-project" key={epic.id}>
-                <div className="progress-heading">
-                  <strong>{epic.title}</strong>
-                  <span className="muted">
-                    {epicTasks.length
-                      ? `${done}/${epicTasks.length} tasks · ${Math.round((done / epicTasks.length) * 100)}%`
-                      : 'Task completion ratio: N/A'}
-                  </span>
-                </div>
-                <div className="progress-track">
-                  <span
-                    style={{ width: `${epicTasks.length ? (done / epicTasks.length) * 100 : 0}%` }}
-                  />
-                </div>
-                <div className="story-progress">
-                  {epicStories.map((story) => {
-                    const items = epicTasks.filter((t) => t.storyId === story.id);
-                    return (
-                      <span key={story.id}>
-                        {story.title}
-                        <small>
-                          {items.filter((t) => t.status === 'done').length}/{items.length} tasks
-                        </small>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          .slice(0, projectsShown)
+          .map((epic) => (
+            <ProjectProgress key={epic.id} epic={epic} stories={stories} />
+          ))}
+        {data.epics.filter((e) => e.status === 'active').length > projectsShown && (
+          <Button variant="outline" onClick={() => setProjectsShown((n) => n + 5)}>
+            More projects
+          </Button>
+        )}
         {!data.epics.some((epic) => epic.status === 'active') && (
           <p className="small-empty">No projects to show.</p>
         )}

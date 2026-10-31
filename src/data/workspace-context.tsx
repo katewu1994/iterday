@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { collection, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import { query, where, type Unsubscribe } from 'firebase/firestore';
 import { firebaseRuntime, checkEmulators } from '@/lib/firebase';
 import { useAuth } from '@/features/auth/auth-context';
 import { Repository } from './repository';
-import { readLegacyTaskTimes } from './legacy-task-times';
-import { needsLegacyStatusTimes, resolveTaskStatusTimes } from '@/domain/task-status-times';
-import type { Task, Workspace } from '@/domain/types';
+import { migrateTaskStatusTimes, type MigrationProgress } from './status-times-migration';
+import { userCollection } from './queries';
+import { records, watchQuery } from './query-client';
+import type { Epic, Story, Workspace } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { Loading, ErrorMessage } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
@@ -17,81 +18,70 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
   const repo = useMemo(() => new Repository(client.db, user!.uid), [client.db, user]);
   const [data, setData] = useState<Workspace>({ epics: [], stories: [], tasks: [] });
   const [ready, setReady] = useState(false);
+  const [migration, setMigration] = useState<MigrationProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    let active = true;
+    const abort = new AbortController();
     let failed = false;
-    const unsubscribers: Unsubscribe[] = [];
+    const stops: Unsubscribe[] = [];
     const received = new Set<string>();
-    let legacyTimes: ReturnType<typeof readLegacyTaskTimes> | undefined;
-    let taskRevision = 0;
-    const timer = setTimeout(() => {
-      if (active && received.size < 3)
-        setError('The workspace is taking too long to connect. Check your connection and retry.');
-    }, 10000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function subscribe() {
       try {
         if (client.config.emulator) await checkEmulators();
-        if (!active) return;
-        for (const name of ['epics', 'stories', 'tasks'] as const)
-          unsubscribers.push(
-            onSnapshot(
-              collection(client.db, 'users', repo.uid, name),
-              { includeMetadataChanges: true },
-              async (snapshot) => {
-                if (!active || failed) return;
-                const revision = name === 'tasks' ? ++taskRevision : 0;
-                let items = snapshot.docs.map((d) => ({
-                  ...d.data({ serverTimestamps: 'estimate' }),
-                  id: d.id,
-                }));
-                if (name === 'tasks') {
-                  try {
-                    const tasks = items as Task[];
-                    if (tasks.some(needsLegacyStatusTimes)) {
-                      legacyTimes ??= readLegacyTaskTimes(repo);
-                      const times = await legacyTimes;
-                      if (!active || failed || revision !== taskRevision) return;
-                      items = tasks.map((task) => ({
-                        ...task,
-                        statusChangedAt: resolveTaskStatusTimes(task, times.get(task.id)),
-                      }));
-                    }
-                  } catch (e) {
-                    if (active && revision === taskRevision) {
-                      failed = true;
-                      clearTimeout(timer);
-                      setError(errorMessage(e));
-                    }
-                    return;
-                  }
-                }
-                if (!snapshot.metadata.fromCache) received.add(name);
-                setData((previous) => ({ ...previous, [name]: items }));
-                if (received.size === 3) {
+        await migrateTaskStatusTimes(
+          repo,
+          (progress) => {
+            if (!abort.signal.aborted) setMigration(progress);
+          },
+          abort.signal,
+        );
+        if (abort.signal.aborted) return;
+        timer = setTimeout(
+          () =>
+            setError(
+              'The workspace is taking too long to connect. Check your connection and retry.',
+            ),
+          10000,
+        );
+        for (const name of ['epics', 'stories'] as const) {
+          stops.push(
+            watchQuery(
+              query(
+                userCollection(repo, name),
+                where(
+                  'status',
+                  name === 'epics' ? '==' : '!=',
+                  name === 'epics' ? 'active' : 'archived',
+                ),
+              ),
+              (snapshot) => {
+                if (abort.signal.aborted || failed) return;
+                received.add(name);
+                setData((previous) => ({ ...previous, [name]: records<Epic | Story>(snapshot) }));
+                if (received.size === 2) {
                   clearTimeout(timer);
                   setReady(true);
                   setError(null);
                 }
               },
               (e) => {
-                if (active) {
-                  failed = true;
-                  clearTimeout(timer);
-                  setError(errorMessage(e));
-                }
+                failed = true;
+                clearTimeout(timer);
+                setError(errorMessage(e));
               },
             ),
           );
+        }
       } catch (e) {
-        if (active) setError(errorMessage(e));
+        if (!abort.signal.aborted) setError(errorMessage(e));
       }
     }
     void subscribe();
     return () => {
-      active = false;
+      abort.abort();
       clearTimeout(timer);
-      unsubscribers.forEach((unsubscribe) => unsubscribe());
+      stops.forEach((stop) => stop());
     };
   }, [client, repo]);
   if (error && !ready)
@@ -103,7 +93,17 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
         </Button>
       </>
     );
-  if (!ready) return <Loading />;
+  if (!ready)
+    return (
+      <>
+        <Loading />
+        {migration && migration.completed < migration.total && (
+          <p role="status">
+            Updating task status times… {migration.completed}/{migration.total}
+          </p>
+        )}
+      </>
+    );
   return (
     <Context.Provider value={{ data, repo }}>
       {error && (
@@ -122,6 +122,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       {children}
     </Subscription>
   );
+}
+export function WorkspaceScope({ data, children }: { data: Workspace; children: ReactNode }) {
+  const { repo } = useWorkspace();
+  return <Context.Provider value={{ data, repo }}>{children}</Context.Provider>;
 }
 export function useWorkspace() {
   const value = useContext(Context);

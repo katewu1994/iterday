@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, ChevronLeft, ChevronRight, FilePenLine, Save } from 'lucide-react';
-import { useWorkspace } from '@/data/workspace-context';
+import { usePeriodTasks, useRelatedWorkspace } from '@/data/use-task-queries';
+import { WorkspaceScope, useWorkspace } from '@/data/workspace-context';
 import { useReview } from '@/data/use-review';
 import { reviewSchema, saveReview, type ReviewText } from '@/data/reviews';
 import { displayDate, formatEventTime, period, shiftDate, todayKey } from '@/domain/dates';
@@ -222,101 +223,115 @@ function ReviewSession({
   date: string;
   onDirty: (dirty: boolean) => void;
 }) {
-  const { data } = useWorkspace();
+  const { data: catalog, repo } = useWorkspace();
   const range = period(type, date);
   const previous = period('weekly', shiftDate(range.startKey, -7));
   const saved = useReview(range.id);
+  const current = usePeriodTasks(repo, range.start, range.end);
+  const prior = usePeriodTasks(repo, previous.start, previous.end, type === 'weekly');
+  const related = useRelatedWorkspace(repo, catalog, current.items);
+  const { data } = related;
+  const queryError = current.error ?? prior.error ?? related.error;
+  const ready = current.ready && prior.ready && related.ready && !queryError;
   const tasks = tasksInPeriod(data.tasks, range.start, range.end);
   const summary = taskPeriodMetrics(data.tasks, range.start, range.end);
-  const previousTasks = tasksInPeriod(data.tasks, previous.start, previous.end);
-  const priorSummary = taskPeriodMetrics(data.tasks, previous.start, previous.end);
+  const previousTasks = tasksInPeriod(prior.items, previous.start, previous.end);
+  const priorSummary = taskPeriodMetrics(prior.items, previous.start, previous.end);
   const quiet = visibleStories(data).filter(
     (story) => story.status === 'active' && !tasks.some((task) => task.storyId === story.id),
   );
   return (
-    <div className="review-layout">
-      <div className="review-summary">
-        <section className="panel">
-          <div className="panel-title">
-            <h2>Task summary</h2>
-            <span className="badge accent">Live</span>
-          </div>
-          <p className="panel-subtitle">
-            Latest status times in this {type === 'daily' ? 'day' : 'week'} · JST.
-          </p>
-          <div className="review-stat-grid">
-            {(
-              [
-                { label: 'Tasks created', key: 'tasksCreated' },
-                { label: 'Latest To Do', key: 'todo' },
-                { label: 'Latest Doing', key: 'doing' },
-                { label: 'Latest Done', key: 'done' },
-              ] as const
-            ).map((metric) => (
-              <div key={metric.key}>
-                <strong>{summary[metric.key]}</strong>
-                <span>{metric.label}</span>
-              </div>
-            ))}
-          </div>
-          <p className="metric-note">
-            Each Task counts once per status at its latest time. Re-entering a status replaces its
-            earlier time. Includes archived Tasks; deleted Tasks are excluded.
-          </p>
-          {!tasks.length ? (
-            <div className="no-activity">
-              <FilePenLine size={22} />
-              <h3>No task records in this period</h3>
-              <p>You can still write a reflection.</p>
-            </div>
+    <WorkspaceScope data={data}>
+      <div className="review-layout">
+        <div className="review-summary">
+          {queryError ? (
+            <ErrorMessage>{queryError} Reload to reconnect.</ErrorMessage>
+          ) : !ready ? (
+            <Loading label="Loading task summary…" />
           ) : (
-            <GroupedTasks tasks={tasks} start={range.start} end={range.end} />
+            <section className="panel">
+              <div className="panel-title">
+                <h2>Task summary</h2>
+                <span className="badge accent">Live</span>
+              </div>
+              <p className="panel-subtitle">
+                Latest status times in this {type === 'daily' ? 'day' : 'week'} · JST.
+              </p>
+              <div className="review-stat-grid">
+                {(
+                  [
+                    { label: 'Tasks created', key: 'tasksCreated' },
+                    { label: 'Latest To Do', key: 'todo' },
+                    { label: 'Latest Doing', key: 'doing' },
+                    { label: 'Latest Done', key: 'done' },
+                  ] as const
+                ).map((metric) => (
+                  <div key={metric.key}>
+                    <strong>{summary[metric.key]}</strong>
+                    <span>{metric.label}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="metric-note">
+                Each Task counts once per status at its latest time. Re-entering a status replaces
+                its earlier time. Includes archived Tasks; deleted Tasks are excluded.
+              </p>
+              {!tasks.length ? (
+                <div className="no-activity">
+                  <FilePenLine size={22} />
+                  <h3>No task records in this period</h3>
+                  <p>You can still write a reflection.</p>
+                </div>
+              ) : (
+                <GroupedTasks tasks={tasks} start={range.start} end={range.end} />
+              )}
+              {type === 'weekly' && (
+                <div className="week-comparison">
+                  <span>Latest Done vs. previous week</span>
+                  <strong>
+                    {!previousTasks.length
+                      ? 'N/A'
+                      : `${summary.done - priorSummary.done >= 0 ? '+' : ''}${summary.done - priorSummary.done}`}
+                  </strong>
+                  <small>
+                    {!previousTasks.length
+                      ? 'No task records in the previous week to compare.'
+                      : `${priorSummary.done} previous · ${summary.done} this week`}
+                  </small>
+                </div>
+              )}
+            </section>
           )}
-          {type === 'weekly' && (
-            <div className="week-comparison">
-              <span>Latest Done vs. previous week</span>
-              <strong>
-                {!previousTasks.length
-                  ? 'N/A'
-                  : `${summary.done - priorSummary.done >= 0 ? '+' : ''}${summary.done - priorSummary.done}`}
-              </strong>
-              <small>
-                {!previousTasks.length
-                  ? 'No task records in the previous week to compare.'
-                  : `${priorSummary.done} previous · ${summary.done} this week`}
-              </small>
-            </div>
+          {ready && type === 'weekly' && quiet.length > 0 && (
+            <section className="panel quiet-stories">
+              <h3>No task records this week</h3>
+              <p className="panel-subtitle">
+                Current active Stories without a latest Task status time in this week.
+              </p>
+              {quiet.map((story) => (
+                <p key={story.id}>{story.title}</p>
+              ))}
+            </section>
           )}
-        </section>
-        {type === 'weekly' && quiet.length > 0 && (
-          <section className="panel quiet-stories">
-            <h3>No task records this week</h3>
-            <p className="panel-subtitle">
-              Current active Stories without a latest Task status time in this week.
-            </p>
-            {quiet.map((story) => (
-              <p key={story.id}>{story.title}</p>
-            ))}
-          </section>
-        )}
+        </div>
+        <div>
+          {saved.error ? (
+            <ErrorMessage>{saved.error}</ErrorMessage>
+          ) : !saved.ready ? (
+            <Loading label="Loading your saved reflection…" />
+          ) : (
+            <ReviewForm
+              type={type}
+              date={date}
+              incoming={saved.data}
+              summary={summary}
+              enabled={!!ready}
+              onDirty={onDirty}
+            />
+          )}
+        </div>
       </div>
-      <div>
-        {saved.error ? (
-          <ErrorMessage>{saved.error}</ErrorMessage>
-        ) : !saved.ready ? (
-          <Loading label="Loading your saved reflection…" />
-        ) : (
-          <ReviewForm
-            type={type}
-            date={date}
-            incoming={saved.data}
-            summary={summary}
-            enabled
-            onDirty={onDirty}
-          />
-        )}
-      </div>
-    </div>
+    </WorkspaceScope>
   );
 }
 export default function ReviewsPage({ type }: { type: Review['type'] }) {

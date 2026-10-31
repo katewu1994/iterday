@@ -48,6 +48,8 @@ export interface Task extends Entity {
   completedAt?: Timestamp | null;
   archivedAt?: Timestamp | null;
   statusChangedAt?: TaskStatusTimes;
+  statusTimesVersion?: 1;
+  legacyStatusSources?: Partial<Record<TaskStatus, string>>;
   lastOperationId?: string;
 }
 // Read-only compatibility with records written before per-task status timestamps.

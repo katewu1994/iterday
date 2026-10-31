@@ -4,6 +4,8 @@ import { serverTimestamp, setDoc, updateDoc, writeBatch, type Firestore } from '
 import { expect, it } from 'vitest';
 import { Repository } from '@/data/repository';
 import { readLegacyTaskTimes } from '@/data/legacy-task-times';
+import { migrateTaskStatusTimes } from '@/data/status-times-migration';
+import { queryMetrics } from '@/data/query-client';
 import { moveTask } from '@/data/task-mutations';
 import { needsLegacyStatusTimes, resolveTaskStatusTimes } from '@/domain/task-status-times';
 import type { Task, TaskStatusTimes } from '@/domain/types';
@@ -97,6 +99,19 @@ it('reads real legacy logs without rewriting them, then preserves old Done time 
     expect(resolveTaskStatusTimes(task, legacyTimes.get(task.id))).toEqual(expected);
     expect((await read<Task>(db, 'tasks', task.id)).statusChangedAt).toBeUndefined();
     const oldLogs = await list(db, 'activity_logs');
+    const beforeMigration = task;
+    await migrateTaskStatusTimes(repo);
+    task = await read<Task>(db, 'tasks', task.id);
+    expect(task.statusChangedAt).toEqual(expected);
+    expect(task.statusTimesVersion).toBe(1);
+    expect(task.updatedAt).toEqual(beforeMigration.updatedAt);
+    expect(task.completedAt).toEqual(beforeMigration.completedAt);
+    expect(task.sortOrder).toBe(beforeMigration.sortOrder);
+    queryMetrics.reset();
+    await migrateTaskStatusTimes(repo);
+    expect(queryMetrics.queries).toBe(0);
+    expect(queryMetrics.documents).toBe(0);
+    expect(queryMetrics.aggregates).toBe(2);
     await repo.editTask(task, { ...task, title: 'Edited on new version' });
     task = await read<Task>(db, 'tasks', task.id);
     await moveTask(repo, task, 'doing', []);
@@ -110,7 +125,7 @@ it('reads real legacy logs without rewriting them, then preserves old Done time 
       code: 'permission-denied',
     });
     await expect(
-      updateDoc(ref, { 'statusChangedAt.todo': expected.todo, updatedAt: serverTimestamp() }),
+      updateDoc(ref, { 'statusChangedAt.todo': serverTimestamp(), updatedAt: serverTimestamp() }),
     ).rejects.toMatchObject({ code: 'permission-denied' });
   } finally {
     await modern?.cleanup();

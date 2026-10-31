@@ -31,7 +31,8 @@
     "test:e2e:build": "npm run build:emulator && node scripts/emulators.mjs e2e-built",
     "test:hosting": "node scripts/emulators.mjs smoke",
     "firebase:prepare": "node scripts/prepare-production.mjs",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "test:performance": "node scripts/performance.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

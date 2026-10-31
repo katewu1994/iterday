@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { childQueries, epicQueries } from '@/data/queries';
+import { usePagedQueries } from '@/data/use-query-data';
+import { QueryFeedback } from '@/components/query-feedback';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Archive,
   ChevronDown,
@@ -21,6 +24,7 @@ import {
   storyStatuses,
   type AnyEntity,
   type EntityKind,
+  type Epic,
   type Story,
   type Task,
 } from '@/domain/types';
@@ -29,6 +33,37 @@ import { EntityEditor, type EditorTarget } from './entity-editor';
 import { ArchiveDialog, type ArchiveTarget } from './archive-dialog';
 import { DeleteDialog } from './delete-dialog';
 import type { DeletionTarget } from '@/data/entity-deletion';
+
+const compareCreated = (a: Story, b: Story) =>
+  a.createdAt.valueOf().localeCompare(b.createdAt.valueOf()) || a.id.localeCompare(b.id);
+function ProjectChildren<T extends Story | Task>({
+  kind,
+  parentId,
+  archived,
+  children,
+}: {
+  kind: 'stories' | 'tasks';
+  parentId: string;
+  archived: boolean;
+  children: (items: T[], ready: boolean) => ReactNode;
+}) {
+  const { repo } = useWorkspace();
+  const queries = useMemo(
+    () => childQueries(repo, kind, parentId, archived),
+    [repo, kind, parentId, archived],
+  );
+  const page = usePagedQueries<T>(
+    queries,
+    (kind === 'stories' ? compareCreated : compareOrder) as (a: T, b: T) => number,
+    kind === 'stories' ? 5 : 25,
+  );
+  return (
+    <>
+      {children(page.items, page.ready && !page.error)}
+      <QueryFeedback {...page} />
+    </>
+  );
+}
 
 export default function ProjectsPage() {
   const { data, repo } = useWorkspace();
@@ -97,7 +132,9 @@ export default function ProjectsPage() {
       </div>
     );
   }
-  const epics = data.epics.filter((e) => showArchived || e.status === 'active').sort(compareOrder);
+  const queries = useMemo(() => epicQueries(repo, showArchived), [repo, showArchived]);
+  const epicPage = usePagedQueries<Epic>(queries, compareOrder, 5);
+  const epics = epicPage.items;
   return (
     <>
       <header className="page-header">
@@ -123,7 +160,7 @@ export default function ProjectsPage() {
         </label>
       </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
-      {!epics.length ? (
+      {epicPage.ready && !epicPage.error && !epics.length ? (
         <div className="panel">
           <EmptyState
             title={showArchived ? 'No projects yet' : 'No active Epics'}
@@ -140,14 +177,6 @@ export default function ProjectsPage() {
       ) : (
         <div className="project-list">
           {epics.map((epic) => {
-            const stories = data.stories
-              .filter(
-                (s) => s.epicId === epic.id && (showArchived || !storyHiddenReason(s, data.epics)),
-              )
-              .sort(
-                (a, b) =>
-                  a.createdAt.toMillis() - b.createdAt.toMillis() || a.id.localeCompare(b.id),
-              );
             const hidden = epic.status === 'archived';
             const isCollapsed = collapsed.has(epic.id);
             return (
@@ -168,107 +197,133 @@ export default function ProjectsPage() {
                     <h2>{epic.title}</h2>
                     {epic.description && <p className="muted description">{epic.description}</p>}
                   </div>
-                  <span className="badge">{hidden ? 'Archived' : `${stories.length} Stories`}</span>
+                  <span className="badge">{hidden ? 'Archived' : 'Active'}</span>
                   {actions('epic', epic, hidden ? 'Epic archived' : null)}
                 </div>
                 {!isCollapsed && (
                   <div className="stories">
-                    {stories.map((story) => {
-                      const reason = storyHiddenReason(story, data.epics);
-                      const tasks = data.tasks
-                        .filter(
-                          (t) =>
-                            t.storyId === story.id && (showArchived || !taskHiddenReason(t, data)),
-                        )
-                        .sort(compareOrder);
-                      const folded = collapsed.has(story.id);
-                      return (
-                        <article
-                          className={`story ${reason ? 'archived-item' : ''}`}
-                          key={story.id}
-                        >
-                          <div className="story-header">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`${folded ? 'Expand' : 'Collapse'} ${story.title}`}
-                              onClick={() => toggle(story.id)}
-                            >
-                              {folded ? <ChevronRight /> : <ChevronDown />}
-                            </Button>
-                            <div className="item-heading">
-                              <h3>{story.title}</h3>
-                              {story.description && (
-                                <p className="muted description">{story.description}</p>
-                              )}
-                            </div>
-                            {reason ? (
-                              <span className="badge">{reason}</span>
-                            ) : (
-                              <select
-                                className="status-select"
-                                aria-label={`Status of ${story.title}`}
-                                value={story.status}
-                                disabled={busy === story.id}
-                                onChange={(e) =>
-                                  void changeStory(story, e.target.value as Story['status'])
-                                }
+                    <ProjectChildren<Story>
+                      kind="stories"
+                      parentId={epic.id}
+                      archived={showArchived}
+                    >
+                      {(stories, storiesReady) => (
+                        <>
+                          {stories.map((story) => {
+                            const reason = storyHiddenReason(story, [epic]);
+                            const folded = collapsed.has(story.id);
+                            return (
+                              <article
+                                className={`story ${reason ? 'archived-item' : ''}`}
+                                key={story.id}
                               >
-                                {storyStatuses.map((s) => (
-                                  <option key={s} value={s}>
-                                    {statusLabels[s]}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            {actions('story', story, reason)}
-                          </div>
-                          {!folded && (
-                            <div className="task-list">
-                              {tasks.map((task) => {
-                                const taskReason = taskHiddenReason(task, data);
-                                return (
-                                  <div className="project-task" key={task.id}>
-                                    <Circle
-                                      size={14}
-                                      className={task.status === 'done' ? 'done-icon' : 'muted'}
-                                    />
-                                    <button
-                                      className="task-title-button"
-                                      onClick={() =>
-                                        taskReason
-                                          ? setDetails(task)
-                                          : setEditor({ kind: 'task', entity: task })
+                                <div className="story-header">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`${folded ? 'Expand' : 'Collapse'} ${story.title}`}
+                                    onClick={() => toggle(story.id)}
+                                  >
+                                    {folded ? <ChevronRight /> : <ChevronDown />}
+                                  </Button>
+                                  <div className="item-heading">
+                                    <h3>{story.title}</h3>
+                                    {story.description && (
+                                      <p className="muted description">{story.description}</p>
+                                    )}
+                                  </div>
+                                  {reason ? (
+                                    <span className="badge">{reason}</span>
+                                  ) : (
+                                    <select
+                                      className="status-select"
+                                      aria-label={`Status of ${story.title}`}
+                                      value={story.status}
+                                      disabled={busy === story.id}
+                                      onChange={(e) =>
+                                        void changeStory(story, e.target.value as Story['status'])
                                       }
                                     >
-                                      {task.title}
-                                    </button>
-                                    <span
-                                      className={`badge ${task.status === 'done' ? 'success' : ''}`}
+                                      {storyStatuses.map((s) => (
+                                        <option key={s} value={s}>
+                                          {statusLabels[s]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+                                  {actions('story', story, reason)}
+                                </div>
+                                {!folded && (
+                                  <div className="task-list">
+                                    <ProjectChildren<Task>
+                                      kind="tasks"
+                                      parentId={story.id}
+                                      archived={showArchived}
                                     >
-                                      {taskReason ?? statusLabels[task.status]}
-                                    </span>
-                                    {actions('task', task, taskReason)}
+                                      {(tasks, tasksReady) => (
+                                        <>
+                                          {tasks.map((task) => {
+                                            const taskReason = taskHiddenReason(task, {
+                                              epics: [epic],
+                                              stories: [story],
+                                              tasks: [],
+                                            });
+                                            return (
+                                              <div className="project-task" key={task.id}>
+                                                <Circle
+                                                  size={14}
+                                                  className={
+                                                    task.status === 'done' ? 'done-icon' : 'muted'
+                                                  }
+                                                />
+                                                <button
+                                                  className="task-title-button"
+                                                  onClick={() =>
+                                                    taskReason
+                                                      ? setDetails(task)
+                                                      : setEditor({ kind: 'task', entity: task })
+                                                  }
+                                                >
+                                                  {task.title}
+                                                </button>
+                                                <span
+                                                  className={`badge ${task.status === 'done' ? 'success' : ''}`}
+                                                >
+                                                  {taskReason ?? statusLabels[task.status]}
+                                                </span>
+                                                {actions('task', task, taskReason)}
+                                              </div>
+                                            );
+                                          })}
+                                          {tasksReady && !tasks.length && (
+                                            <p className="small-empty">No tasks yet.</p>
+                                          )}
+                                        </>
+                                      )}
+                                    </ProjectChildren>
+                                    {!reason && (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                          setEditor({ kind: 'task', parentId: story.id })
+                                        }
+                                      >
+                                        <Plus />
+                                        Add Task
+                                      </Button>
+                                    )}
                                   </div>
-                                );
-                              })}
-                              {!tasks.length && <p className="small-empty">No tasks yet.</p>}
-                              {!reason && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setEditor({ kind: 'task', parentId: story.id })}
-                                >
-                                  <Plus />
-                                  Add Task
-                                </Button>
-                              )}
-                            </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                          {storiesReady && !stories.length && (
+                            <p className="small-empty">No Stories yet.</p>
                           )}
-                        </article>
-                      );
-                    })}
-                    {!stories.length && <p className="small-empty">No Stories yet.</p>}
+                        </>
+                      )}
+                    </ProjectChildren>
                     {!hidden && (
                       <Button
                         variant="ghost"
@@ -286,6 +341,7 @@ export default function ProjectsPage() {
           })}
         </div>
       )}
+      <QueryFeedback {...epicPage} />
       {editor && (
         <EntityEditor
           key={`${editor.kind}-${editor.entity?.id ?? 'new'}`}

@@ -23,12 +23,15 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { CalendarDays, Circle, Plus, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '@/data/workspace-context';
+import { useTaskPages } from '@/data/use-task-queries';
+import { QueryFeedback } from '@/components/query-feedback';
+import type { PageState } from '@/data/paged-subscription';
 import { moveTask } from '@/data/task-mutations';
 import { Button } from '@/components/ui/button';
 import { PriorityIcon } from '@/components/priority-icon';
 import { EpicTag } from '@/components/epic-tag';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
-import { visibleStories, visibleTasks, taskParents } from '@/domain/selectors';
+import { visibleStories, taskParents } from '@/domain/selectors';
 import { statusLabels, taskStatuses, type Epic, type Task, type TaskStatus } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { displayDate } from '@/domain/dates';
@@ -122,6 +125,7 @@ function Column({
   edit,
   editEpic,
   add,
+  page,
 }: {
   status: TaskStatus;
   tasks: Task[];
@@ -130,6 +134,7 @@ function Column({
   edit: (task: Task) => void;
   editEpic: (epic: Epic) => void;
   add: () => void;
+  page: PageState<Task> & { loadMore: () => void; refresh: () => void };
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `column:${status}`, disabled: busy });
   return (
@@ -143,7 +148,10 @@ function Column({
         <div className="row">
           <Circle size={13} className="status-dot" />
           <h2>{statusLabels[status]}</h2>
-          <span className="column-count">{tasks.length}</span>
+          <span className="column-count">
+            {tasks.length}
+            {page.hasMore ? '+' : ''}
+          </span>
         </div>
         {status === 'todo' && (
           <Button
@@ -168,7 +176,7 @@ function Column({
               editEpic={editEpic}
             />
           ))}
-          {!tasks.length && (
+          {page.ready && !page.error && !tasks.length && (
             <p className="column-empty">
               {status === 'todo'
                 ? 'No tasks in To Do.'
@@ -178,6 +186,7 @@ function Column({
             </p>
           )}
         </div>
+        <QueryFeedback {...page} />
       </SortableContext>
     </section>
   );
@@ -190,7 +199,7 @@ function StatusTab({
   select,
 }: {
   status: TaskStatus;
-  count: number;
+  count: string;
   selected: boolean;
   busy: boolean;
   select: () => void;
@@ -247,25 +256,22 @@ export default function BoardPage() {
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
-  const all = visibleTasks(data);
   const stories = visibleStories(data);
-  const filtered = all.filter(
-    (t) =>
-      (!storyId || t.storyId === storyId) &&
-      (!epicId || data.stories.find((s) => s.id === t.storyId)?.epicId === epicId),
-  );
+  const ids = stories
+    .filter((s) => (!storyId || s.id === storyId) && (!epicId || s.epicId === epicId))
+    .map((s) => s.id);
+  const todo = useTaskPages(repo, ids, 'todo');
+  const doing = useTaskPages(repo, ids, 'doing');
+  const done = useTaskPages(repo, ids, 'done');
+  const pages = { todo, doing, done };
+  const all = [...todo.items, ...doing.items, ...done.items];
+  const filtered = all;
   async function move(task: Task, status: TaskStatus, placement?: Placement) {
     setBusy(true);
     setError(null);
     setNotice('');
     try {
-      await moveTask(
-        repo,
-        task,
-        status,
-        all.filter((t) => t.status === status),
-        placement,
-      );
+      await moveTask(repo, task, status, undefined, placement);
       setNotice(task.status === status ? 'Task order saved.' : `Moved to ${statusLabels[status]}.`);
       setTab(status);
     } catch (e) {
@@ -288,8 +294,7 @@ export default function BoardPage() {
     if (overId.startsWith('column:')) {
       const status = overId.slice(7) as TaskStatus;
       if (task.status === status) {
-        const last = all.filter((t) => t.status === status && t.id !== task.id).at(-1);
-        if (last) void move(task, status, { anchorId: last.id, side: 'after' });
+        void move(task, status, { end: true });
       } else void move(task, status);
       return;
     }
@@ -297,7 +302,7 @@ export default function BoardPage() {
     if (!over) return;
     const side =
       task.status === over.status && all.indexOf(task) < all.indexOf(over) ? 'after' : 'before';
-    void move(task, over.status, { anchorId: over.id, side });
+    void move(task, over.status, { anchorId: over.id, anchorUpdatedAt: over.updatedAt, side });
   }
   const add = () =>
     setEditor({
@@ -371,7 +376,7 @@ export default function BoardPage() {
                   ))}
               </select>
             </div>
-            <span className="muted">{filtered.length} tasks</span>
+            <span className="muted">{filtered.length} tasks loaded</span>
           </div>
           {error && <ErrorMessage>{error}</ErrorMessage>}
           <p className="board-notice muted" role="status">
@@ -391,7 +396,7 @@ export default function BoardPage() {
                 <StatusTab
                   key={status}
                   status={status}
-                  count={filtered.filter((t) => t.status === status).length}
+                  count={`${pages[status].items.length}${pages[status].hasMore ? '+' : ''}`}
                   selected={tab === status}
                   busy={busy}
                   select={() => setTab(status)}
@@ -403,7 +408,8 @@ export default function BoardPage() {
                 <Column
                   key={status}
                   status={status}
-                  tasks={filtered.filter((t) => t.status === status)}
+                  tasks={pages[status].items}
+                  page={pages[status]}
                   busy={busy}
                   selected={tab === status}
                   add={add}

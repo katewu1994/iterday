@@ -9,12 +9,13 @@ import {
 } from './repository';
 import { planOrder, type Placement } from '@/domain/ordering';
 import type { Task, TaskStatus } from '@/domain/types';
+import { globalOrderWindow } from './global-task-order';
 
 export async function moveTask(
   repo: Repository,
   baseline: Task,
   target: TaskStatus,
-  globalColumn: Task[],
+  globalColumn?: Task[],
   placement: Placement = {},
   op = repo.newId(),
 ) {
@@ -26,7 +27,7 @@ export async function saveTask(
   baseline: Task,
   input: TaskInput,
   target: TaskStatus,
-  globalColumn: Task[],
+  globalColumn?: Task[],
   op = repo.newId(),
 ) {
   if (target === baseline.status) return repo.editTask(baseline, input, op);
@@ -37,14 +38,15 @@ async function mutateTask(
   repo: Repository,
   baseline: Task,
   target: TaskStatus,
-  globalColumn: Task[],
+  globalColumn: Task[] | undefined,
   placement: Placement,
   op: string,
   fields?: ReturnType<typeof cleanTaskInput>,
 ) {
   const changingStatus = baseline.status !== target;
-  if (!changingStatus && !placement.anchorId) return; // Selecting the current state is not a reorder.
-  const plan = planOrder(globalColumn, baseline, placement);
+  if (!changingStatus && !placement.anchorId && !placement.end) return;
+  const column = globalColumn ?? (await globalOrderWindow(repo, baseline, target, placement));
+  const plan = planOrder(column, baseline, placement);
   const candidates = [
     ...new Map(
       [baseline, ...plan.guards, ...plan.updates.map((u) => u.task)].map((t) => [t.id, t]),

@@ -21,6 +21,7 @@
 - Task ordering belongs to the Owner's global status column. Filtering is a projection; never renumber only a filtered subset. Sort by `sortOrder`, then stable lexical `id`, with conflict checks and bounded atomic rebalancing.
 - Current task completion ratios use visible tasks. Period metrics count each surviving Task once per status at its latest entry time, including archived Tasks; they are mutable snapshots, not historical event counts. Deleted Tasks leave live metrics, while saved Review text and snapshots remain. Active Stories counts active Stories with a valid Epic reference, independently of Epic archive status.
 - Reviews use fixed period IDs and merge upserts; handwritten content remains separate from live statistics. Preserve `createdAt` and reject stale edits.
+- Keep Tasks scoped to page / parent / status queries with cursor pagination. Never use loaded pages as global ordering or aggregate totals. Review queries use selected Tokyo periods and include archived Tasks. Migrate legacy status times once per Task with bounded provenance; preserve existing clocks and reject unsupported changes.
 - Keep `firestore.indexes.json` consistent with `docs/QUERIES.md`. Emulator success does not validate production composite indexes.
 
 ## Security and verification

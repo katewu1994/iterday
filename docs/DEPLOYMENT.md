@@ -51,3 +51,5 @@ Provider 必须映射并限制 `repository_id`、`repository_owner_id`、`ref`�
 在 GitHub Actions 查看 **Firebase deploy**。`Verify application` 失败时先修复检查；认证失败时检查 Provider 的条件、服务账号绑定与 Actions Variables；配置失败时核对 Secrets。权限变更可能需要几分钟传播。
 
 成功发布会显示对应 commit 的 Hosting 发布记录，并通过线上 HTML / SPA 路由检查。修复配置后可重跑当前 `main` 的工作流。旧 commit 的重跑会跳过部署；需要回退时，将回退作为新的 `main` 提交通过同样检查后发布。
+
+新建索引可能在部署命令返回后仍处于 CREATING。发布流程会在 Hosting 前运行 `scripts/wait-firestore-indexes.mjs`，使用已有 WIF / ADC 身份只读查询索引状态，最多等待 10 分钟。所有本次配置中的复合索引必须 READY；缺失、超时或 NEEDS_REPAIR 均阻止发布前端。首次大数据索引构建超过等待时间时，待索引就绪后重跑当前 main 的发布任务。该脚本不创建资源，也不输出凭据。
