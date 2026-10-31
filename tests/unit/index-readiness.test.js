@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { pendingIndexes, waitForIndexes } from '../../scripts/wait-firestore-indexes.mjs';
+import {
+  listIndexes,
+  pendingIndexes,
+  waitForIndexes,
+} from '../../scripts/wait-firestore-indexes.mjs';
 const index = {
   collectionGroup: 'tasks',
   queryScope: 'COLLECTION',
@@ -14,6 +18,32 @@ const ready = {
   fields: [...index.fields, { fieldPath: '__name__', order: 'DESCENDING' }],
   state: 'READY',
 };
+it('omits unsupported page sizes while collecting every page of indexes', async () => {
+  const building = { ...ready, state: 'CREATING' };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ data: { indexes: [building], nextPageToken: 'next-page' } })
+    .mockResolvedValueOnce({ data: { indexes: [ready] } });
+
+  await expect(listIndexes('test-target', { request })).resolves.toEqual([building, ready]);
+  expect(request.mock.calls.map(([options]) => options.params)).toEqual([
+    {},
+    { pageToken: 'next-page' },
+  ]);
+  for (const [options] of request.mock.calls) {
+    expect(options.url).toBe(
+      'https://firestore.googleapis.com/v1/projects/test-target/databases/(default)/collectionGroups/-/indexes',
+    );
+  }
+});
+it('rejects failed later pages instead of returning a partial index list', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ data: { indexes: [ready], nextPageToken: 'next-page' } })
+    .mockRejectedValueOnce(new Error('Index request failed'));
+
+  await expect(listIndexes('test-target', { request })).rejects.toThrow('Index request failed');
+});
 it('requires each matching index to be READY, accounting for the implicit ID suffix', () => {
   expect(pendingIndexes([index], [ready])).toEqual([]);
   expect(

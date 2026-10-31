@@ -61,6 +61,21 @@ export async function waitForIndexes({
     await sleep(Math.min(intervalMs, Math.max(1, deadline - now())));
   }
 }
+export async function listIndexes(project, auth) {
+  const indexes = [];
+  let pageToken;
+  do {
+    // The all-collection-groups endpoint rejects explicit nonzero page sizes.
+    const response = await auth.request({
+      url: `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/collectionGroups/-/indexes`,
+      params: pageToken ? { pageToken } : {},
+      timeout: 30000,
+    });
+    indexes.push(...(response.data.indexes ?? []));
+    pageToken = response.data.nextPageToken;
+  } while (pageToken);
+  return indexes;
+}
 async function main() {
   const project = process.env.FIREBASE_PROJECT_ID?.trim();
   if (!project || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) || project.startsWith('demo-'))
@@ -77,20 +92,7 @@ async function main() {
   }).getClient();
   await waitForIndexes({
     wanted,
-    list: async () => {
-      const indexes = [];
-      let pageToken;
-      do {
-        const response = await auth.request({
-          url: `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/collectionGroups/-/indexes`,
-          params: { pageSize: 100, ...(pageToken ? { pageToken } : {}) },
-          timeout: 30000,
-        });
-        indexes.push(...(response.data.indexes ?? []));
-        pageToken = response.data.nextPageToken;
-      } while (pageToken);
-      return indexes;
-    },
+    list: () => listIndexes(project, auth),
   });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
