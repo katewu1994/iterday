@@ -3,7 +3,10 @@ import type { Epic, Story } from '@/domain/types';
 import { useWorkspace } from '@/data/workspace-context';
 import { progressQueries } from '@/data/queries';
 import { useCounts } from '@/data/use-counts';
-import { Button } from '@/components/ui/button';
+import Button from '@mui/material/Button';
+import LinearProgress from '@mui/material/LinearProgress';
+import { faAngleDown } from '@fortawesome/free-solid-svg-icons';
+import { Icon } from '@/components/icon';
 import { ErrorMessage, Loading } from '@/components/feedback';
 
 export function ProjectProgress({ epic, stories }: { epic: Epic; stories: Story[] }) {
@@ -43,9 +46,13 @@ export function ProjectProgress({ epic, stories }: { epic: Epic; stories: Story[
         <Loading />
       ) : (
         <>
-          <div className="progress-track">
-            <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-          </div>
+          <LinearProgress
+            className="progress-track"
+            variant="determinate"
+            color="success"
+            value={total ? (done / total) * 100 : 0}
+            aria-label={`${epic.title} task completion`}
+          />
           <div className="story-progress">
             {spec.ids.slice(0, shown).map((id, index) => (
               <span key={id}>
@@ -57,7 +64,12 @@ export function ProjectProgress({ epic, stories }: { epic: Epic; stories: Story[
             ))}
           </div>
           {children.length > shown && (
-            <Button variant="ghost" size="sm" onClick={() => setShown((n) => n + 5)}>
+            <Button
+              variant="text"
+              size="small"
+              startIcon={<Icon icon={faAngleDown} />}
+              onClick={() => setShown((n) => n + 5)}
+            >
               More Stories
             </Button>
           )}

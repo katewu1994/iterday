@@ -1,7 +1,28 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, ChevronLeft, ChevronRight, FilePenLine, Save } from 'lucide-react';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
+import Paper from '@mui/material/Paper';
+import {
+  faBullseye,
+  faCalendarDay,
+  faChartSimple,
+  faCheck,
+  faChevronLeft,
+  faChevronRight,
+  faCircleCheck,
+  faCircleHalfStroke,
+  faFilePen,
+  faFloppyDisk,
+  faHourglassHalf,
+  faPlus,
+  faRotateRight,
+  faTrophy,
+} from '@fortawesome/free-solid-svg-icons';
+import { faCircle, faLightbulb, faNoteSticky } from '@fortawesome/free-regular-svg-icons';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { usePeriodTasks, useRelatedWorkspace } from '@/data/use-task-queries';
 import { WorkspaceScope, useWorkspace } from '@/data/workspace-context';
 import { useReview } from '@/data/use-review';
@@ -13,7 +34,7 @@ import { errorMessage } from '@/domain/validation';
 import type { Review, Task } from '@/domain/types';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
 import { ErrorMessage, Loading } from '@/components/feedback';
-import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/icon';
 import { Input, Textarea } from '@/components/ui/input';
 
 function defaults(review: Review | null): ReviewText {
@@ -51,27 +72,40 @@ function ReviewForm({
   useUnsavedChanges(isDirty);
   const changedElsewhere =
     incoming && (!baseline || incoming.updatedAt.valueOf() > baseline.updatedAt.valueOf());
-  const fields: { name: keyof ReviewText; label: string; hint: string }[] =
+  const fields: { name: keyof ReviewText; label: string; hint: string; icon: IconDefinition }[] =
     type === 'daily'
       ? [
           {
             name: 'achievements',
             label: 'Achievements',
             hint: 'What moved forward, however small?',
+            icon: faTrophy,
           },
-          { name: 'notes', label: 'Notes', hint: 'What did you notice or learn?' },
+          {
+            name: 'notes',
+            label: 'Notes',
+            hint: 'What did you notice or learn?',
+            icon: faNoteSticky,
+          },
         ]
       : [
-          { name: 'achievements', label: 'Wins', hint: 'What are you glad you made progress on?' },
+          {
+            name: 'achievements',
+            label: 'Wins',
+            hint: 'What are you glad you made progress on?',
+            icon: faTrophy,
+          },
           {
             name: 'blockers',
             label: 'What Didn’t Work',
             hint: 'What would you approach differently?',
+            icon: faLightbulb,
           },
           {
             name: 'nextFocus',
             label: 'Next Week’s Focus',
             hint: 'What deserves your attention next week?',
+            icon: faBullseye,
           },
         ];
   async function submit(values: ReviewText) {
@@ -88,20 +122,25 @@ function ReviewForm({
     }
   }
   return (
-    <section className="panel review-editor">
+    <Paper component="section" variant="outlined" className="panel review-editor">
       <div className="panel-title">
-        <h2>Your reflection</h2>
-        <span className="badge">
-          {isDirty ? 'Unsaved changes' : baseline ? 'Saved review' : 'Not saved yet'}
-        </span>
+        <h2>
+          <Icon icon={faFilePen} className="panel-icon" />
+          Your reflection
+        </h2>
+        <Chip
+          color={isDirty ? 'secondary' : baseline ? 'success' : 'default'}
+          label={isDirty ? 'Unsaved changes' : baseline ? 'Saved review' : 'Not saved yet'}
+        />
       </div>
       <p className="panel-subtitle">Your words, separate from the live task summary.</p>
       {changedElsewhere && !isSubmitting && (
         <div className="review-conflict">
           <p>A newer saved version is available. Your text has been kept.</p>
           <Button
-            variant="outline"
-            size="sm"
+            variant="outlined"
+            size="small"
+            startIcon={<Icon icon={faRotateRight} />}
             onClick={() => {
               if (!isDirty || window.confirm('Replace your unsaved text with the saved version?')) {
                 setBaseline(incoming);
@@ -123,9 +162,12 @@ function ReviewForm({
         }}
         noValidate
       >
-        {fields.map(({ name, label, hint }) => (
+        {fields.map(({ name, label, hint, icon }) => (
           <div className="field" key={name}>
-            <label htmlFor={`review-${name}`}>{label}</label>
+            <label htmlFor={`review-${name}`}>
+              <Icon icon={icon} className="field-icon" />
+              {label}
+            </label>
             <Textarea
               id={`review-${name}`}
               rows={4}
@@ -145,7 +187,7 @@ function ReviewForm({
           <p role="status" className="muted">
             {saved ? (
               <>
-                <Check size={14} />
+                <Icon icon={faCheck} />
                 Review saved.
               </>
             ) : baseline ? (
@@ -154,15 +196,12 @@ function ReviewForm({
               'Save when you’re ready. Empty fields are okay.'
             )}
           </p>
-          <Button type="submit" disabled={isSubmitting || !enabled}>
-            {isSubmitting ? (
-              'Saving…'
-            ) : (
-              <>
-                <Save />
-                Save review
-              </>
-            )}
+          <Button
+            type="submit"
+            disabled={isSubmitting || !enabled}
+            startIcon={<Icon icon={faFloppyDisk} />}
+          >
+            {isSubmitting ? 'Saving…' : 'Save review'}
           </Button>
         </div>
       </form>
@@ -174,9 +213,15 @@ function ReviewForm({
           The live summary may change.
         </p>
       )}
-    </section>
+    </Paper>
   );
 }
+const metricIcons = {
+  tasksCreated: faPlus,
+  todo: faCircle,
+  doing: faCircleHalfStroke,
+  done: faCircleCheck,
+} as const;
 function GroupedTasks({ tasks, start, end }: { tasks: Task[]; start: Date; end: Date }) {
   const { data } = useWorkspace();
   return (
@@ -249,10 +294,13 @@ function ReviewSession({
           ) : !ready ? (
             <Loading label="Loading task summary…" />
           ) : (
-            <section className="panel">
+            <Paper component="section" variant="outlined" className="panel">
               <div className="panel-title">
-                <h2>Task summary</h2>
-                <span className="badge accent">Live</span>
+                <h2>
+                  <Icon icon={faChartSimple} className="panel-icon" />
+                  Task summary
+                </h2>
+                <Chip color="secondary" label="Live" />
               </div>
               <p className="panel-subtitle">
                 Latest status times in this {type === 'daily' ? 'day' : 'week'} · JST.
@@ -266,7 +314,8 @@ function ReviewSession({
                     { label: 'Latest Done', key: 'done' },
                   ] as const
                 ).map((metric) => (
-                  <div key={metric.key}>
+                  <div key={metric.key} data-metric={metric.key}>
+                    <Icon icon={metricIcons[metric.key]} className="stat-icon" />
                     <strong>{summary[metric.key]}</strong>
                     <span>{metric.label}</span>
                   </div>
@@ -278,7 +327,7 @@ function ReviewSession({
               </p>
               {!tasks.length ? (
                 <div className="no-activity">
-                  <FilePenLine size={22} />
+                  <Icon icon={faFilePen} className="no-activity-icon" />
                   <h3>No task records in this period</h3>
                   <p>You can still write a reflection.</p>
                 </div>
@@ -300,18 +349,21 @@ function ReviewSession({
                   </small>
                 </div>
               )}
-            </section>
+            </Paper>
           )}
           {ready && type === 'weekly' && quiet.length > 0 && (
-            <section className="panel quiet-stories">
-              <h3>No task records this week</h3>
+            <Paper component="section" variant="outlined" className="panel quiet-stories">
+              <h3>
+                <Icon icon={faHourglassHalf} className="panel-icon" />
+                No task records this week
+              </h3>
               <p className="panel-subtitle">
                 Current active Stories without a latest Task status time in this week.
               </p>
               {quiet.map((story) => (
                 <p key={story.id}>{story.title}</p>
               ))}
-            </section>
+            </Paper>
           )}
         </div>
         <div>
@@ -364,14 +416,14 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
       </header>
       <div className="review-date-bar">
         <div className="row">
-          <Button
-            variant="outline"
-            size="icon"
+          <IconButton
+            className="period-step"
             aria-label="Previous period"
+            title="Previous period"
             onClick={() => choose(shiftDate(date, type === 'daily' ? -1 : -7))}
           >
-            <ChevronLeft />
-          </Button>
+            <Icon icon={faChevronLeft} />
+          </IconButton>
           <label className="date-picker">
             <span>{type === 'daily' ? 'Day' : 'Week containing'}</span>
             <Input
@@ -381,15 +433,20 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
               onChange={(e) => choose(e.target.value)}
             />
           </label>
-          <Button
-            variant="outline"
-            size="icon"
+          <IconButton
+            className="period-step"
             aria-label="Next period"
+            title="Next period"
             onClick={() => choose(shiftDate(date, type === 'daily' ? 1 : 7))}
           >
-            <ChevronRight />
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => choose(todayKey())}>
+            <Icon icon={faChevronRight} />
+          </IconButton>
+          <Button
+            variant="text"
+            size="small"
+            startIcon={<Icon icon={faCalendarDay} />}
+            onClick={() => choose(todayKey())}
+          >
             {type === 'daily' ? 'Today' : 'This week'}
           </Button>
         </div>

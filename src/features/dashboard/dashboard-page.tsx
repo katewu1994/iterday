@@ -1,16 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Paper from '@mui/material/Paper';
 import {
-  ArrowUpRight,
-  ArrowRight,
-  CalendarDays,
-  CheckCheck,
-  Circle,
-  CircleCheck,
-  Layers3,
-  NotebookPen,
-  Plus,
-} from 'lucide-react';
+  faArrowRight,
+  faArrowsRotate,
+  faBullseye,
+  faCalendarDay,
+  faChartColumn,
+  faChartPie,
+  faCheckDouble,
+  faChevronRight,
+  faCircleHalfStroke,
+  faLayerGroup,
+  faPenToSquare,
+  faPlus,
+} from '@fortawesome/free-solid-svg-icons';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
+import { Icon } from '@/components/icon';
 import { useWorkspace } from '@/data/workspace-context';
 import { useToday } from '@/lib/use-today';
 import { useDashboardCounts } from '@/data/dashboard-queries';
@@ -23,11 +31,53 @@ import { displayDate, shiftDate } from '@/domain/dates';
 import { isCalendarDate } from '@/domain/validation';
 import { activeStoryCount } from '@/domain/metrics';
 import { taskParents, visibleStories } from '@/domain/selectors';
-import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorMessage, Loading } from '@/components/feedback';
 import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
 import type { Task } from '@/domain/types';
 
+function PanelTitle({
+  icon,
+  title,
+  children,
+}: {
+  icon: IconDefinition;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="panel-title">
+      <h2>
+        <Icon icon={icon} className="panel-icon" />
+        {title}
+      </h2>
+      {children}
+    </div>
+  );
+}
+function Kpi({
+  icon,
+  label,
+  value,
+  note,
+}: {
+  icon: IconDefinition;
+  label: string;
+  value: ReactNode;
+  note: ReactNode;
+}) {
+  return (
+    <Paper variant="outlined" className="kpi">
+      <span className="kpi-label">
+        <span className="kpi-icon">
+          <Icon icon={icon} />
+        </span>
+        {label}
+      </span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </Paper>
+  );
+}
 const compareDue = (a: Task, b: Task) =>
   (a.dueDate ?? '').localeCompare(b.dueDate ?? '') || a.id.localeCompare(b.id);
 export default function DashboardPage() {
@@ -60,7 +110,7 @@ export default function DashboardPage() {
         key={task.id}
         onClick={() => setEditor({ kind: 'task', entity: task })}
       >
-        <Circle size={16} />
+        <Icon icon={faCircleHalfStroke} className="focus-task-icon" />
         <span>
           <strong>{task.title}</strong>
           <small>
@@ -68,19 +118,20 @@ export default function DashboardPage() {
           </small>
         </span>
         {task.dueDate && (
-          <span
-            className={`badge ${isCalendarDate(task.dueDate) && task.dueDate < today ? 'danger' : ''}`}
-          >
-            {!isCalendarDate(task.dueDate)
-              ? 'Invalid date'
-              : task.dueDate < today
-                ? 'Overdue'
-                : task.dueDate === today
-                  ? 'Today'
-                  : displayDate(task.dueDate, 'MMM d')}
-          </span>
+          <Chip
+            color={isCalendarDate(task.dueDate) && task.dueDate < today ? 'error' : 'default'}
+            label={
+              !isCalendarDate(task.dueDate)
+                ? 'Invalid date'
+                : task.dueDate < today
+                  ? 'Overdue'
+                  : task.dueDate === today
+                    ? 'Today'
+                    : displayDate(task.dueDate, 'MMM d')
+            }
+          />
         )}
-        <ArrowUpRight size={14} />
+        <Icon icon={faChevronRight} className="focus-task-arrow" />
       </button>
     );
   }
@@ -92,6 +143,7 @@ export default function DashboardPage() {
           <h1>Overview</h1>
         </div>
         <Button
+          startIcon={<Icon icon={faPlus} />}
           onClick={() =>
             setEditor({
               kind: stories.length ? 'task' : 'epic',
@@ -99,7 +151,6 @@ export default function DashboardPage() {
             })
           }
         >
-          <Plus />
           {stories.length ? 'New Task' : 'New Epic'}
         </Button>
       </header>
@@ -111,7 +162,13 @@ export default function DashboardPage() {
               ? `Totals updated ${stats.updatedAt.toLocaleTimeString()}`
               : 'Totals unavailable'}
         </span>
-        <Button size="sm" variant="ghost" onClick={stats.refresh} disabled={stats.loading}>
+        <Button
+          size="small"
+          variant="text"
+          startIcon={<Icon icon={faArrowsRotate} spin={stats.loading} />}
+          onClick={stats.refresh}
+          disabled={stats.loading}
+        >
           Refresh totals
         </Button>
       </div>
@@ -119,92 +176,76 @@ export default function DashboardPage() {
         <ErrorMessage>{stats.error ?? related.error}</ErrorMessage>
       )}
       <div className="kpi-grid">
-        <div className="kpi">
-          <span className="kpi-label">
-            <Layers3 size={16} />
-            Active Stories
-          </span>
-          <strong>{related.ready ? activeStories : '—'}</strong>
-          <small>Across active Epics</small>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">
-            <Circle size={16} />
-            In progress
-          </span>
-          <strong>{stats.ready ? current.doing : '—'}</strong>
-          <small>{stats.ready ? current.todo : '—'} tasks ready to start</small>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">
-            <CheckCheck size={16} />
-            Latest Done this week
-          </span>
-          <strong>{stats.ready ? weekly.done : '—'}</strong>
-          <small>Each Task’s latest Done time</small>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">
-            <CircleCheck size={16} />
-            Task completion ratio
-          </span>
-          <strong>
-            {!stats.ready
+        <Kpi
+          icon={faLayerGroup}
+          label="Active Stories"
+          value={related.ready ? activeStories : '—'}
+          note="Across active Epics"
+        />
+        <Kpi
+          icon={faCircleHalfStroke}
+          label="In progress"
+          value={stats.ready ? current.doing : '—'}
+          note={`${stats.ready ? current.todo : '—'} tasks ready to start`}
+        />
+        <Kpi
+          icon={faCheckDouble}
+          label="Latest Done this week"
+          value={stats.ready ? weekly.done : '—'}
+          note="Each Task’s latest Done time"
+        />
+        <Kpi
+          icon={faChartPie}
+          label="Task completion ratio"
+          value={
+            !stats.ready
               ? '—'
               : current.ratio === null
                 ? 'N/A'
-                : `${Math.round(current.ratio * 100)}%`}
-          </strong>
-          <small>
-            {stats.ready ? current.done : '—'} Done / {stats.ready ? current.total : '—'} visible
-            tasks
-          </small>
-        </div>
+                : `${Math.round(current.ratio * 100)}%`
+          }
+          note={`${stats.ready ? current.done : '—'} Done / ${stats.ready ? current.total : '—'} visible tasks`}
+        />
       </div>
       {!catalog.epics.length && (
-        <div className="panel onboarding">
+        <Paper variant="outlined" className="panel onboarding">
           <EmptyState
             title="No projects yet"
             action={
-              <Button asChild>
-                <Link to="/projects">
-                  Create your first project
-                  <ArrowRight />
-                </Link>
+              <Button component={Link} to="/projects" endIcon={<Icon icon={faArrowRight} />}>
+                Create your first project
               </Button>
             }
           >
             Create an Epic, then add Stories and Tasks.
           </EmptyState>
-        </div>
+        </Paper>
       )}
       <div className="dashboard-grid">
-        <section className="panel focus-panel">
-          <div className="panel-title">
-            <h2>In focus</h2>
+        <Paper component="section" variant="outlined" className="panel focus-panel">
+          <PanelTitle icon={faBullseye} title="In focus">
             <Link to="/board" className="text-link">
-              Open board <ArrowUpRight size={14} />
+              Open board <Icon icon={faArrowRight} />
             </Link>
-          </div>
+          </PanelTitle>
           <p className="panel-subtitle">The tasks you’re working on right now.</p>
           {!doingPage.ready || doingPage.error ? null : doing.length ? (
             <div>{doing.map(taskRow)}</div>
           ) : (
             <div className="quiet-empty">
-              <Circle size={24} />
+              <Icon icon={faBullseye} className="quiet-empty-icon" />
               <p>Nothing in progress right now.</p>
               <Link to="/board" className="text-link">
-                Choose a next step <ArrowRight size={13} />
+                Choose a next step <Icon icon={faArrowRight} />
               </Link>
             </div>
           )}
           <QueryFeedback {...doingPage} />
-        </section>
-        <section className="panel">
-          <div className="panel-title">
-            <h2>The last 7 days</h2>
-            <span className="badge">Latest status times</span>
-          </div>
+        </Paper>
+        <Paper component="section" variant="outlined" className="panel">
+          <PanelTitle icon={faChartColumn} title="The last 7 days">
+            <Chip label="Latest status times" />
+          </PanelTitle>
           {!stats.ready ? (
             <Loading label="Loading status totals…" />
           ) : (
@@ -251,39 +292,40 @@ export default function DashboardPage() {
               </p>
             </>
           )}
-        </section>
+        </Paper>
       </div>
       <div className="dashboard-grid secondary-grid">
-        <section className="panel">
-          <div className="panel-title">
-            <h2>Coming up</h2>
-            <CalendarDays size={17} className="muted" />
-          </div>
+        <Paper component="section" variant="outlined" className="panel">
+          <PanelTitle icon={faCalendarDay} title="Coming up" />
           <p className="panel-subtitle">Overdue and due within the next 7 days.</p>
           {duePage.ready &&
             !duePage.error &&
             (due.length ? due.map(taskRow) : <p className="small-empty">No upcoming due dates.</p>)}
           <QueryFeedback {...duePage} />
-        </section>
-        <section className="panel reflect-card">
-          <NotebookPen size={23} />
+        </Paper>
+        <Paper component="section" variant="outlined" className="panel reflect-card">
+          <span className="reflect-icon">
+            <Icon icon={faPenToSquare} />
+          </span>
           <div>
             <h2>Daily review</h2>
           </div>
-          <Button variant="outline" asChild>
-            <Link to="/reviews/daily">
-              Write a daily review <ArrowRight />
-            </Link>
+          <Button
+            variant="outlined"
+            component={Link}
+            to="/reviews/daily"
+            endIcon={<Icon icon={faArrowRight} />}
+          >
+            Write a daily review
           </Button>
-        </section>
+        </Paper>
       </div>
-      <section className="panel project-progress">
-        <div className="panel-title">
-          <h2>Project progress</h2>
+      <Paper component="section" variant="outlined" className="panel project-progress">
+        <PanelTitle icon={faLayerGroup} title="Project progress">
           <Link to="/projects" className="text-link">
-            All projects <ArrowUpRight size={14} />
+            All projects <Icon icon={faArrowRight} />
           </Link>
-        </div>
+        </PanelTitle>
         <p className="panel-subtitle">Current visible task counts, grouped by Epic and Story.</p>
         {data.epics
           .filter((e) => e.status === 'active')
@@ -292,14 +334,18 @@ export default function DashboardPage() {
             <ProjectProgress key={epic.id} epic={epic} stories={stories} />
           ))}
         {data.epics.filter((e) => e.status === 'active').length > projectsShown && (
-          <Button variant="outline" onClick={() => setProjectsShown((n) => n + 5)}>
+          <Button
+            variant="outlined"
+            startIcon={<Icon icon={faPlus} />}
+            onClick={() => setProjectsShown((n) => n + 5)}
+          >
             More projects
           </Button>
         )}
         {!data.epics.some((epic) => epic.status === 'active') && (
           <p className="small-empty">No projects to show.</p>
         )}
-      </section>
+      </Paper>
       {editor && <EntityEditor target={editor} onClose={() => setEditor(null)} />}
     </>
   );

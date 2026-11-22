@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react()],
   // Checkouts may share node_modules; keep dependency optimization local to each one.
   cacheDir: fileURLToPath(new URL('./.cache/vite', import.meta.url)),
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
@@ -21,6 +20,11 @@ export default defineConfig({
               priority: 30,
             },
             { name: 'firebase-auth', test: /node_modules\/@firebase\/auth/, priority: 25 },
+            {
+              name: 'mui',
+              test: /node_modules\/(@mui|@emotion|@fortawesome)\//,
+              priority: 15,
+            },
             {
               name: 'react-vendor',
               test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//,

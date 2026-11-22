@@ -4,7 +4,8 @@
 
 - Read `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_DESIGN.md`, and the relevant source/tests before changing behavior.
 - Keep one React + TypeScript strict + Vite application at the repository root. The package is `iterday-web`; the product is Iterday and the UI logo is `iterday.`.
-- Use React Router, Tailwind CSS/shadcn components, React Hook Form/Zod, dnd-kit, and Firebase's modular Web SDK. Keep data access in Repository/Service modules and authentication in one provider.
+- Use React Router, MUI (Material UI) with the Focus theme in `src/app/theme.ts`, Font Awesome icons via `src/components/icon.tsx`, React Hook Form/Zod, dnd-kit, and Firebase's modular Web SDK. Keep data access in Repository/Service modules and authentication in one provider.
+- Follow GoogleChrome modern-web-guidance: prefer native platform features over JavaScript re-implementations (native `<dialog>` with `showModal()`, native `<select>`/date inputs, cascade layers `reset → mui → app`, `light-dark()`, `:has()`, container queries). Use Baseline widely available features; newer features need a fallback or must be progressive enhancement.
 - Publish the static SPA with classic Firebase Hosting. Do not introduce SSR, an independent backend, Cloud Functions, App Hosting, AI, Milestones, or collaboration features without an explicit scope change.
 - Maintain the Epic → Story → Task hierarchy, Google sign-in, Owner control, CRUD, archive/restore, Kanban, Dashboard, per-Task latest status timestamps and Daily/Weekly Reviews.
 - Follow the Focus UI baseline: comfortable density, restrained colors, English labels, multilingual content, keyboard/mobile support, and truthful empty/loading/error states. Do not add decorative slogans or production sample data.
