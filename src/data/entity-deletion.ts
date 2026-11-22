@@ -43,6 +43,20 @@ async function readEntry(repo: Repository, kind: EntityKind, id: string): Promis
     throw new Error('This item no longer exists. Close this dialog and refresh the workspace.');
   return { kind, entity: { ...snap.data(), id: snap.id } as AnyEntity };
 }
+async function readTasks(repo: Repository, storyIds: string | string[]): Promise<Entry[]> {
+  const tasks = await getDocsFromServer(
+    query(
+      collection(repo.db, 'users', repo.uid, 'tasks'),
+      where('storyId', Array.isArray(storyIds) ? 'in' : '==', storyIds),
+      limit(MAX_DELETE_ENTITIES + 1),
+    ),
+  );
+  return tasks.docs.map((snap) => ({
+    kind: 'task',
+    entity: { ...snap.data(), id: snap.id } as Task,
+  }));
+}
+
 export function deletionCounts(plan: DeletionPlan) {
   return plan.entries.reduce(
     (counts, { kind }) => {
@@ -53,30 +67,59 @@ export function deletionCounts(plan: DeletionPlan) {
   );
 }
 
+export type DeletionRead = 'Epic' | 'Story' | 'Task' | 'child Stories' | 'associated Tasks';
+
 export async function prepareDeletion(
   repo: Repository,
   target: DeletionTarget,
+  onPending?: (reads: DeletionRead[]) => void,
 ): Promise<DeletionPlan> {
   requireOnline();
-  const root = await readEntry(repo, target.kind, target.entity.id);
+  const pending = new Set<DeletionRead>();
+  async function track<T>(read: DeletionRead, request: Promise<T>) {
+    pending.add(read);
+    onPending?.([...pending]);
+    try {
+      return await request;
+    } finally {
+      pending.delete(read);
+      onPending?.([...pending]);
+    }
+  }
+  if (target.kind === 'task') {
+    const [task, story] = await Promise.all([
+      track('Task', readEntry(repo, 'task', target.entity.id)),
+      track('Story', readEntry(repo, 'story', (target.entity as Task).storyId)),
+    ]);
+    // The displayed storyId is only a read hint. Check it against the server Task.
+    assertBaseline(task.entity, target.entity);
+    const epic = await track('Epic', readEntry(repo, 'epic', (story.entity as Story).epicId));
+    return { target: task, entries: [task], ancestors: [story, epic] };
+  }
+  const root = await track(
+    target.kind === 'story' ? 'Story' : 'Epic',
+    readEntry(repo, target.kind, target.entity.id),
+  );
   assertBaseline(root.entity, target.entity);
   const ancestors: Entry[] = [];
-  if (root.kind === 'task') {
-    const story = await readEntry(repo, 'story', (root.entity as Task).storyId);
-    ancestors.push(story, await readEntry(repo, 'epic', (story.entity as Story).epicId));
-  } else if (root.kind === 'story') {
-    ancestors.push(await readEntry(repo, 'epic', (root.entity as Story).epicId));
-  }
-  // Read the root before discovering children. Creating or moving descendants
-  // updates their ancestors in the same transaction, invalidating an old scope.
   const entries: Entry[] = [root];
-  let storyIds: string[] = [];
-  if (root.kind === 'epic') {
-    const stories = await getDocsFromServer(
-      query(
-        collection(repo.db, 'users', repo.uid, 'stories'),
-        where('epicId', '==', root.entity.id),
-        limit(MAX_DELETE_STORIES + 1),
+  // Read the root first: creating or moving descendants updates its baseline.
+  if (root.kind === 'story') {
+    const [epic, tasks] = await Promise.all([
+      track('Epic', readEntry(repo, 'epic', (root.entity as Story).epicId)),
+      track('associated Tasks', readTasks(repo, root.entity.id)),
+    ]);
+    ancestors.push(epic);
+    entries.push(...tasks);
+  } else {
+    const stories = await track(
+      'child Stories',
+      getDocsFromServer(
+        query(
+          collection(repo.db, 'users', repo.uid, 'stories'),
+          where('epicId', '==', root.entity.id),
+          limit(MAX_DELETE_STORIES + 1),
+        ),
       ),
     );
     entries.push(
@@ -86,28 +129,11 @@ export async function prepareDeletion(
       })),
     );
     assertBounds(entries);
-    storyIds = stories.docs.map((snap) => snap.id);
-  } else if (root.kind === 'story') {
-    storyIds = [root.entity.id];
-  }
-  if (storyIds.length) {
-    const tasks = await getDocsFromServer(
-      query(
-        collection(repo.db, 'users', repo.uid, 'tasks'),
-        where(
-          'storyId',
-          root.kind === 'story' ? '==' : 'in',
-          root.kind === 'story' ? storyIds[0] : storyIds,
-        ),
-        limit(MAX_DELETE_ENTITIES + 1),
-      ),
-    );
-    entries.push(
-      ...tasks.docs.map((snap): Entry => ({
-        kind: 'task',
-        entity: { ...snap.data(), id: snap.id } as Task,
-      })),
-    );
+    if (!stories.empty) {
+      const storyIds = stories.docs.map((snap) => snap.id);
+      const tasks = await track('associated Tasks', readTasks(repo, storyIds));
+      entries.push(...tasks);
+    }
   }
   assertBounds(entries);
   return { target: root, entries, ancestors };

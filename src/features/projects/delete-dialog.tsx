@@ -9,6 +9,7 @@ import {
   deletionCounts,
   prepareDeletion,
   type DeletionPlan,
+  type DeletionRead,
   type DeletionTarget,
 } from '@/data/entity-deletion';
 import { errorMessage } from '@/domain/validation';
@@ -24,14 +25,18 @@ export function DeleteDialog({
 }) {
   const { repo } = useWorkspace();
   const [plan, setPlan] = useState<DeletionPlan | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<'checking' | 'slow' | 'finished'>('checking');
+  const [pending, setPending] = useState<DeletionRead[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    void prepareDeletion(repo, target)
+    const timer = setTimeout(() => setLoading('slow'), 10000);
+    void prepareDeletion(repo, target, (reads) => {
+      if (active) setPending(reads);
+    })
       .then((value) => {
         if (active) setPlan(value);
       })
@@ -39,10 +44,12 @@ export function DeleteDialog({
         if (active) setError(errorMessage(failure));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        clearTimeout(timer);
+        if (active) setLoading('finished');
       });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [repo, target, attempt]);
   async function remove() {
@@ -70,9 +77,11 @@ export function DeleteDialog({
       }}
     >
       <p className="archive-title">{target.entity.title}</p>
-      {loading && (
+      {loading !== 'finished' && (
         <p className="muted" role="status">
-          Checking items to delete…
+          {loading === 'slow'
+            ? `Still checking ${pending.join(' and ') || 'items'}. You can keep waiting or retry.`
+            : 'Checking items to delete…'}
         </p>
       )}
       {counts && (
@@ -107,11 +116,11 @@ export function DeleteDialog({
         </div>
       )}
       {error && <ErrorMessage>{error}</ErrorMessage>}
-      {!loading && !plan && (
+      {loading !== 'checking' && !plan && (
         <Button
           variant="outline"
           onClick={() => {
-            setLoading(true);
+            setLoading('checking');
             setError(null);
             setAttempt((value) => value + 1);
           }}
@@ -125,7 +134,7 @@ export function DeleteDialog({
         </Button>
         <Button
           variant="destructive"
-          disabled={loading || !plan || confirmation !== 'DELETE' || busy}
+          disabled={loading !== 'finished' || !plan || confirmation !== 'DELETE' || busy}
           onClick={() => void remove()}
         >
           {busy ? 'Deleting…' : 'Delete permanently'}

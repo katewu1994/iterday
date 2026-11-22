@@ -75,7 +75,7 @@ describe('deleting from an editor', () => {
       render(<EntityEditor target={target} onClose={close} />);
       await user.click(screen.getByRole('button', { name: 'Delete' }));
       const confirmation = await screen.findByLabelText('Type DELETE to confirm');
-      expect(prepareDeletion).toHaveBeenCalledWith(repo, target);
+      expect(prepareDeletion).toHaveBeenCalledWith(repo, target, expect.any(Function));
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       expect(deleteEntities).not.toHaveBeenCalled();
       expect(close).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Timestamp } from 'firebase/firestore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,42 @@ beforeEach(() => {
 });
 
 describe('permanent deletion confirmation', () => {
+  it.each([true, false])('can retry a slow check or wait for it (retry: %s)', async (retry) => {
+    vi.useFakeTimers();
+    try {
+      let finish!: (value: DeletionPlan) => void;
+      vi.mocked(prepareDeletion).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      render(<DeleteDialog target={target} onClose={vi.fn()} />);
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      const reportPending = vi.mocked(prepareDeletion).mock.calls[0][2]!;
+      act(() => reportPending(['Epic', 'associated Tasks']));
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Still checking Epic and associated Tasks',
+      );
+      act(() => reportPending(['associated Tasks']));
+      expect(screen.getByRole('status')).toHaveTextContent('Still checking associated Tasks');
+      expect(screen.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+      if (retry) {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
+        });
+        expect(prepareDeletion).toHaveBeenCalledTimes(2);
+      }
+      await act(async () => {
+        finish(retry ? { ...plan, entries: [] } : plan);
+      });
+      expect(screen.getByText('1 Story')).toBeInTheDocument();
+      expect(screen.getByLabelText('Type DELETE to confirm')).toHaveValue('');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(deleteEntities).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('shows the affected items and never deletes just by opening, typing the wrong text, or cancelling', async () => {
     const user = userEvent.setup();
     const close = vi.fn();
