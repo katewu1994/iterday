@@ -1,4 +1,6 @@
-import { Button } from './ui/button';
+import Button from '@mui/material/Button';
+import { faAngleDown, faRotateRight } from '@fortawesome/free-solid-svg-icons';
+import { Icon } from './icon';
 import { ErrorMessage, Loading } from './feedback';
 export function QueryFeedback({
   ready,
@@ -20,14 +22,21 @@ export function QueryFeedback({
       {error ? (
         <>
           <ErrorMessage>{error}</ErrorMessage>
-          <Button variant="outline" onClick={refresh}>
+          <Button variant="outlined" startIcon={<Icon icon={faRotateRight} />} onClick={refresh}>
             Retry loading
           </Button>
         </>
       ) : !ready ? (
         <Loading />
       ) : hasMore ? (
-        <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
+        <Button
+          className="load-more"
+          variant="outlined"
+          size="small"
+          disabled={loading}
+          startIcon={<Icon icon={faAngleDown} />}
+          onClick={loadMore}
+        >
           {loading ? 'Loading…' : 'Load more'}
         </Button>
       ) : null}

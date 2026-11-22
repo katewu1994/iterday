@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import Button from '@mui/material/Button';
+import { faRotateRight, faTrashCan } from '@fortawesome/free-solid-svg-icons';
+import { Icon } from '@/components/icon';
 import { Input } from '@/components/ui/input';
 import { ErrorMessage } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
@@ -118,7 +120,8 @@ export function DeleteDialog({
       {error && <ErrorMessage>{error}</ErrorMessage>}
       {loading !== 'checking' && !plan && (
         <Button
-          variant="outline"
+          variant="outlined"
+          startIcon={<Icon icon={faRotateRight} />}
           onClick={() => {
             setLoading('checking');
             setError(null);
@@ -129,11 +132,12 @@ export function DeleteDialog({
         </Button>
       )}
       <div className="form-actions">
-        <Button variant="ghost" disabled={busy} onClick={onClose}>
+        <Button variant="text" disabled={busy} onClick={onClose} data-autofocus="">
           Cancel
         </Button>
         <Button
-          variant="destructive"
+          color="error"
+          startIcon={<Icon icon={faTrashCan} />}
           disabled={loading !== 'finished' || !plan || confirmation !== 'DELETE' || busy}
           onClick={() => void remove()}
         >

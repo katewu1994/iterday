@@ -21,13 +21,24 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CalendarDays, Circle, Plus, SlidersHorizontal } from 'lucide-react';
+import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
+import {
+  faArrowRight,
+  faCircleCheck,
+  faCircleHalfStroke,
+  faPlus,
+  faSliders,
+} from '@fortawesome/free-solid-svg-icons';
+import { faCalendar, faCircle } from '@fortawesome/free-regular-svg-icons';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { useWorkspace } from '@/data/workspace-context';
 import { useTaskPages } from '@/data/use-task-queries';
 import { QueryFeedback } from '@/components/query-feedback';
 import type { PageState } from '@/data/paged-subscription';
 import { moveTask } from '@/data/task-mutations';
-import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/icon';
+import { Select } from '@/components/ui/input';
 import { PriorityIcon } from '@/components/priority-icon';
 import { EpicTag } from '@/components/epic-tag';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
@@ -39,6 +50,11 @@ import { EntityEditor, type EditorTarget } from '@/features/projects/entity-edit
 import { Link } from 'react-router-dom';
 import type { Placement } from '@/domain/ordering';
 
+const statusIcons: Record<TaskStatus, IconDefinition> = {
+  todo: faCircle,
+  doing: faCircleHalfStroke,
+  done: faCircleCheck,
+};
 interface CardProps {
   task: Task;
   busy: boolean;
@@ -99,7 +115,7 @@ function TaskCardContent({ task, busy, edit, editEpic }: CardProps) {
         <div className="task-card-details">
           {task.dueDate && (
             <span className="due-date" title={`Due ${task.dueDate}`}>
-              <CalendarDays size={12} />
+              <Icon icon={faCalendar} />
               {displayDate(task.dueDate, 'MM/dd')}
             </span>
           )}
@@ -146,7 +162,7 @@ function Column({
     >
       <header className="column-header">
         <div className="row">
-          <Circle size={13} className="status-dot" />
+          <Icon icon={statusIcons[status]} className="status-dot" />
           <h2>{statusLabels[status]}</h2>
           <span className="column-count">
             {tasks.length}
@@ -154,15 +170,15 @@ function Column({
           </span>
         </div>
         {status === 'todo' && (
-          <Button
-            size="icon"
-            variant="ghost"
+          <IconButton
+            size="small"
             aria-label="Add Task to To Do"
+            title="Add Task"
             disabled={busy}
             onClick={add}
           >
-            <Plus />
-          </Button>
+            <Icon icon={faPlus} />
+          </IconButton>
         )}
       </header>
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
@@ -214,6 +230,7 @@ function StatusTab({
       className={isOver ? 'drop-over' : undefined}
       onClick={select}
     >
+      <Icon icon={statusIcons[status]} className="status-dot" />
       {statusLabels[status]} <span>{count}</span>
     </button>
   );
@@ -319,8 +336,7 @@ export default function BoardPage() {
         <div>
           <h1>Board</h1>
         </div>
-        <Button disabled={!stories.length || busy} onClick={add}>
-          <Plus />
+        <Button disabled={!stories.length || busy} startIcon={<Icon icon={faPlus} />} onClick={add}>
           New Task
         </Button>
       </header>
@@ -329,8 +345,8 @@ export default function BoardPage() {
           <EmptyState
             title="No Stories available"
             action={
-              <Button asChild>
-                <Link to="/projects">Go to Projects</Link>
+              <Button component={Link} to="/projects" endIcon={<Icon icon={faArrowRight} />}>
+                Go to Projects
               </Button>
             }
           >
@@ -341,10 +357,11 @@ export default function BoardPage() {
         <>
           <div className="board-toolbar">
             <div className="filter-row">
-              <SlidersHorizontal size={15} className="muted" />
-              <select
+              <Icon icon={faSliders} className="muted filter-icon" />
+              <Select
                 aria-label="Filter by Epic"
                 className="filter-select"
+                size="small"
                 value={epicId}
                 onChange={(e) => {
                   setEpicId(e.target.value);
@@ -359,10 +376,11 @@ export default function BoardPage() {
                       {e.title}
                     </option>
                   ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 aria-label="Filter by Story"
                 className="filter-select"
+                size="small"
                 value={storyId}
                 onChange={(e) => setStoryId(e.target.value)}
               >
@@ -374,7 +392,7 @@ export default function BoardPage() {
                       {s.title}
                     </option>
                   ))}
-              </select>
+              </Select>
             </div>
             <span className="muted">{filtered.length} tasks loaded</span>
           </div>

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Check, Trash2 } from 'lucide-react';
+import Button from '@mui/material/Button';
+import { faCheck, faFloppyDisk, faPlus, faTrashCan } from '@fortawesome/free-solid-svg-icons';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Dialog } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input, Select, Textarea } from '@/components/ui/input';
+import { Icon } from '@/components/icon';
 import { ErrorMessage } from '@/components/feedback';
 import { TaskStatusTimes } from '@/components/task-status-times';
 import { useWorkspace } from '@/data/workspace-context';
@@ -137,7 +138,7 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
                   <span className="epic-tag tag-color-swatch" data-color={color}>
                     <span className="tag-color-dot" aria-hidden="true" />
                     <span>{epicTagColorLabels[color]}</span>
-                    <Check size={13} className="tag-color-check" aria-hidden="true" />
+                    <Icon icon={faCheck} className="tag-color-check" />
                   </span>
                 </label>
               ))}
@@ -149,14 +150,14 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
         {kind !== 'epic' && (
           <div className="field">
             <label htmlFor="entity-parent">{kind === 'story' ? 'Epic' : 'Story'}</label>
-            <select id="entity-parent" className="field-input" {...register('parentId')}>
+            <Select id="entity-parent" {...register('parentId')}>
               <option value="">Choose {kind === 'story' ? 'an Epic' : 'a Story'}</option>
               {parents.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.title}
                 </option>
               ))}
-            </select>
+            </Select>
             {!parents.length && <p className="field-error">Create or restore a parent first.</p>}
           </div>
         )}
@@ -170,38 +171,38 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
         {kind === 'story' && !baseline && (
           <div className="field">
             <label htmlFor="entity-status">Status</label>
-            <select id="entity-status" className="field-input" {...register('status')}>
+            <Select id="entity-status" {...register('status')}>
               {storyStatuses.map((s) => (
                 <option key={s} value={s}>
                   {statusLabels[s]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
         {kind === 'task' && baseline && (
           <div className="field">
             <label htmlFor="entity-task-status">Status</label>
-            <select id="entity-task-status" className="field-input" {...register('taskStatus')}>
+            <Select id="entity-task-status" {...register('taskStatus')}>
               {taskStatuses.map((status) => (
                 <option key={status} value={status}>
                   {statusLabels[status]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
         {kind === 'task' && (
           <div className="form-grid">
             <div className="field">
               <label htmlFor="entity-priority">Priority</label>
-              <select id="entity-priority" className="field-input" {...register('priority')}>
+              <Select id="entity-priority" {...register('priority')}>
                 {['low', 'medium', 'high'].map((p) => (
                   <option key={p} value={p}>
                     {p[0].toUpperCase() + p.slice(1)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="field">
               <label htmlFor="entity-due">
@@ -218,20 +219,25 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
           {baseline && (
             <Button
               type="button"
-              variant="ghost"
+              variant="text"
+              color="error"
               className="editor-delete"
               disabled={isSubmitting}
+              startIcon={<Icon icon={faTrashCan} />}
               onClick={() => setDeletion({ kind, entity: baseline })}
             >
-              <Trash2 aria-hidden="true" />
               Delete
             </Button>
           )}
           <div className="editor-save-actions">
-            <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onClose}>
+            <Button type="button" variant="text" disabled={isSubmitting} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              startIcon={<Icon icon={baseline ? faFloppyDisk : faPlus} />}
+            >
               {isSubmitting ? 'Saving…' : baseline ? 'Save changes' : `Create ${name}`}
             </Button>
           </div>

@@ -1,19 +1,21 @@
-import { AlertCircle, LoaderCircle, Sprout } from 'lucide-react';
+import Alert from '@mui/material/Alert';
+import CircularProgress from '@mui/material/CircularProgress';
+import { faCircleExclamation, faSeedling } from '@fortawesome/free-solid-svg-icons';
 import type { ReactNode } from 'react';
+import { Icon } from './icon';
 export function Loading({ label = 'Loading your workspace…' }: { label?: string }) {
   return (
     <div className="loading" role="status">
-      <LoaderCircle className="animate-spin" size={20} />
+      <CircularProgress aria-hidden="true" />
       {label}
     </div>
   );
 }
 export function ErrorMessage({ children }: { children: ReactNode }) {
   return (
-    <div className="error-message" role="alert">
-      <AlertCircle size={18} />
-      <span>{children}</span>
-    </div>
+    <Alert severity="error" icon={<Icon icon={faCircleExclamation} />}>
+      {children}
+    </Alert>
   );
 }
 export function EmptyState({
@@ -28,7 +30,7 @@ export function EmptyState({
   return (
     <div className="empty-state">
       <div className="empty-icon">
-        <Sprout size={25} />
+        <Icon icon={faSeedling} />
       </div>
       <h2>{title}</h2>
       <p className="muted">{children}</p>

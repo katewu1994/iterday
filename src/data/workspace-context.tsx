@@ -9,7 +9,9 @@ import { records, watchQuery } from './query-client';
 import type { Epic, Story, Workspace } from '@/domain/types';
 import { errorMessage } from '@/domain/validation';
 import { Loading, ErrorMessage } from '@/components/feedback';
-import { Button } from '@/components/ui/button';
+import Button from '@mui/material/Button';
+import { faRotateRight } from '@fortawesome/free-solid-svg-icons';
+import { Icon } from '@/components/icon';
 
 const Context = createContext<{ data: Workspace; repo: Repository } | null>(null);
 function Subscription({ children, retry }: { children: ReactNode; retry: () => void }) {
@@ -88,7 +90,7 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
     return (
       <>
         <ErrorMessage>{error}</ErrorMessage>
-        <Button variant="outline" onClick={retry}>
+        <Button variant="outlined" startIcon={<Icon icon={faRotateRight} />} onClick={retry}>
           Retry connection
         </Button>
       </>

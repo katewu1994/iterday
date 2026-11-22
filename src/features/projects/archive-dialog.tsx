@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import Button from '@mui/material/Button';
+import { faBoxArchive, faRotateLeft } from '@fortawesome/free-solid-svg-icons';
+import { Select } from '@/components/ui/input';
+import { Icon } from '@/components/icon';
 import { ErrorMessage } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
 import { errorMessage } from '@/domain/validation';
@@ -66,29 +69,25 @@ export function ArchiveDialog({ target, onClose }: { target: ArchiveTarget; onCl
       {target.restore && target.kind === 'story' && (
         <div className="field">
           <label htmlFor="restore-status">Restore to</label>
-          <select
-            id="restore-status"
-            className="field-input"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
+          <Select id="restore-status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Choose a status</option>
             {storyStatuses.map((s) => (
               <option key={s} value={s}>
                 {statusLabels[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
       {error && <ErrorMessage>{error}</ErrorMessage>}
       <div className="form-actions">
-        <Button variant="ghost" disabled={busy} onClick={onClose}>
+        <Button variant="text" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
         <Button
-          variant={target.restore ? 'default' : 'destructive'}
+          color={target.restore ? 'primary' : 'error'}
           disabled={busy}
+          startIcon={<Icon icon={target.restore ? faRotateLeft : faBoxArchive} />}
           onClick={() => void save()}
         >
           {busy ? 'Saving…' : verb}

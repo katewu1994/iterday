@@ -2,18 +2,27 @@ import { childQueries, epicQueries } from '@/data/queries';
 import { usePagedQueries } from '@/data/use-query-data';
 import { QueryFeedback } from '@/components/query-feedback';
 import { useMemo, useState, type ReactNode } from 'react';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import Chip from '@mui/material/Chip';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import IconButton from '@mui/material/IconButton';
+import Paper from '@mui/material/Paper';
 import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Layers3,
-  Circle,
-  Trash2,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
+  faBoxArchive,
+  faChevronDown,
+  faChevronRight,
+  faCircleCheck,
+  faCircleHalfStroke,
+  faLayerGroup,
+  faPen,
+  faPlus,
+  faRotateLeft,
+  faTrashCan,
+} from '@fortawesome/free-solid-svg-icons';
+import { faCircle } from '@fortawesome/free-regular-svg-icons';
+import { Icon } from '@/components/icon';
+import { Select } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/dialog';
 import { TaskStatusTimes } from '@/components/task-status-times';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
@@ -34,6 +43,7 @@ import { ArchiveDialog, type ArchiveTarget } from './archive-dialog';
 import { DeleteDialog } from './delete-dialog';
 import type { DeletionTarget } from '@/data/entity-deletion';
 
+const taskIcons = { todo: faCircle, doing: faCircleHalfStroke, done: faCircleCheck } as const;
 const compareCreated = (a: Story, b: Story) =>
   a.createdAt.valueOf().localeCompare(b.createdAt.valueOf()) || a.id.localeCompare(b.id);
 function ProjectChildren<T extends Story | Task>({
@@ -100,35 +110,34 @@ export default function ProjectsPage() {
     return (
       <div className="item-actions">
         {!hidden && (
-          <Button
-            variant="ghost"
-            size="icon"
+          <IconButton
+            size="small"
             aria-label={`Edit ${entity.title}`}
+            title="Edit"
             onClick={() => setEditor({ kind, entity })}
           >
-            <Pencil />
-          </Button>
+            <Icon icon={faPen} />
+          </IconButton>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
+        <IconButton
+          size="small"
           disabled={!!ancestorHidden}
           aria-label={`${archived ? 'Restore' : 'Archive'} ${entity.title}`}
-          title={ancestorHidden ? 'Restore the parent first' : undefined}
+          title={ancestorHidden ? 'Restore the parent first' : archived ? 'Restore' : 'Archive'}
           onClick={() => setArchive({ kind, entity, restore: archived })}
         >
-          {archived ? <RotateCcw /> : <Archive />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
+          <Icon icon={archived ? faRotateLeft : faBoxArchive} />
+        </IconButton>
+        <IconButton
+          size="small"
+          color="error"
           className="delete-action"
           aria-label={`Delete ${entity.title} permanently`}
           title="Delete permanently"
           onClick={() => setDeletion({ kind, entity })}
         >
-          <Trash2 />
-        </Button>
+          <Icon icon={faTrashCan} />
+        </IconButton>
       </div>
     );
   }
@@ -141,8 +150,7 @@ export default function ProjectsPage() {
         <div>
           <h1>Projects</h1>
         </div>
-        <Button onClick={() => setEditor({ kind: 'epic' })}>
-          <Plus />
+        <Button startIcon={<Icon icon={faPlus} />} onClick={() => setEditor({ kind: 'epic' })}>
           New Epic
         </Button>
       </header>
@@ -150,54 +158,64 @@ export default function ProjectsPage() {
         <span className="muted">
           {data.epics.filter((e) => e.status === 'active').length} active Epics
         </span>
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-          />
-          Show archived
-        </label>
+        <FormControlLabel
+          className="checkbox-label"
+          control={
+            <Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+          }
+          label="Show archived"
+        />
       </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
       {epicPage.ready && !epicPage.error && !epics.length ? (
-        <div className="panel">
+        <Paper variant="outlined" className="panel">
           <EmptyState
             title={showArchived ? 'No projects yet' : 'No active Epics'}
             action={
-              <Button onClick={() => setEditor({ kind: 'epic' })}>
-                <Plus />
+              <Button
+                startIcon={<Icon icon={faPlus} />}
+                onClick={() => setEditor({ kind: 'epic' })}
+              >
                 Create your first Epic
               </Button>
             }
           >
             Create an Epic, then add Stories and Tasks.
           </EmptyState>
-        </div>
+        </Paper>
       ) : (
         <div className="project-list">
           {epics.map((epic) => {
             const hidden = epic.status === 'archived';
             const isCollapsed = collapsed.has(epic.id);
             return (
-              <section className={`project panel ${hidden ? 'archived-item' : ''}`} key={epic.id}>
+              <Paper
+                component="section"
+                variant="outlined"
+                className={`project panel ${hidden ? 'archived-item' : ''}`}
+                key={epic.id}
+              >
                 <div className="project-header">
-                  <Button
-                    variant="ghost"
-                    size="icon"
+                  <IconButton
+                    size="small"
                     aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${epic.title}`}
+                    aria-expanded={!isCollapsed}
                     onClick={() => toggle(epic.id)}
                   >
-                    {isCollapsed ? <ChevronRight /> : <ChevronDown />}
-                  </Button>
+                    <Icon icon={isCollapsed ? faChevronRight : faChevronDown} />
+                  </IconButton>
                   <div className="project-icon">
-                    <Layers3 size={21} />
+                    <Icon icon={faLayerGroup} />
                   </div>
                   <div className="item-heading">
                     <h2>{epic.title}</h2>
                     {epic.description && <p className="muted description">{epic.description}</p>}
                   </div>
-                  <span className="badge">{hidden ? 'Archived' : 'Active'}</span>
+                  <Chip
+                    color={hidden ? 'default' : 'secondary'}
+                    icon={hidden ? <Icon icon={faBoxArchive} /> : undefined}
+                    label={hidden ? 'Archived' : 'Active'}
+                  />
                   {actions('epic', epic, hidden ? 'Epic archived' : null)}
                 </div>
                 {!isCollapsed && (
@@ -218,14 +236,14 @@ export default function ProjectsPage() {
                                 key={story.id}
                               >
                                 <div className="story-header">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
+                                  <IconButton
+                                    size="small"
                                     aria-label={`${folded ? 'Expand' : 'Collapse'} ${story.title}`}
+                                    aria-expanded={!folded}
                                     onClick={() => toggle(story.id)}
                                   >
-                                    {folded ? <ChevronRight /> : <ChevronDown />}
-                                  </Button>
+                                    <Icon icon={folded ? faChevronRight : faChevronDown} />
+                                  </IconButton>
                                   <div className="item-heading">
                                     <h3>{story.title}</h3>
                                     {story.description && (
@@ -233,10 +251,11 @@ export default function ProjectsPage() {
                                     )}
                                   </div>
                                   {reason ? (
-                                    <span className="badge">{reason}</span>
+                                    <Chip label={reason} />
                                   ) : (
-                                    <select
+                                    <Select
                                       className="status-select"
+                                      size="small"
                                       aria-label={`Status of ${story.title}`}
                                       value={story.status}
                                       disabled={busy === story.id}
@@ -249,7 +268,7 @@ export default function ProjectsPage() {
                                           {statusLabels[s]}
                                         </option>
                                       ))}
-                                    </select>
+                                    </Select>
                                   )}
                                   {actions('story', story, reason)}
                                 </div>
@@ -270,11 +289,9 @@ export default function ProjectsPage() {
                                             });
                                             return (
                                               <div className="project-task" key={task.id}>
-                                                <Circle
-                                                  size={14}
-                                                  className={
-                                                    task.status === 'done' ? 'done-icon' : 'muted'
-                                                  }
+                                                <Icon
+                                                  icon={taskIcons[task.status]}
+                                                  className={`project-task-icon status-${task.status}`}
                                                 />
                                                 <button
                                                   className="task-title-button"
@@ -286,11 +303,14 @@ export default function ProjectsPage() {
                                                 >
                                                   {task.title}
                                                 </button>
-                                                <span
-                                                  className={`badge ${task.status === 'done' ? 'success' : ''}`}
-                                                >
-                                                  {taskReason ?? statusLabels[task.status]}
-                                                </span>
+                                                <Chip
+                                                  color={
+                                                    !taskReason && task.status === 'done'
+                                                      ? 'success'
+                                                      : 'default'
+                                                  }
+                                                  label={taskReason ?? statusLabels[task.status]}
+                                                />
                                                 {actions('task', task, taskReason)}
                                               </div>
                                             );
@@ -303,13 +323,13 @@ export default function ProjectsPage() {
                                     </ProjectChildren>
                                     {!reason && (
                                       <Button
-                                        variant="ghost"
-                                        size="sm"
+                                        variant="text"
+                                        size="small"
+                                        startIcon={<Icon icon={faPlus} />}
                                         onClick={() =>
                                           setEditor({ kind: 'task', parentId: story.id })
                                         }
                                       >
-                                        <Plus />
                                         Add Task
                                       </Button>
                                     )}
@@ -326,17 +346,17 @@ export default function ProjectsPage() {
                     </ProjectChildren>
                     {!hidden && (
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="text"
+                        size="small"
+                        startIcon={<Icon icon={faPlus} />}
                         onClick={() => setEditor({ kind: 'story', parentId: epic.id })}
                       >
-                        <Plus />
                         Add Story
                       </Button>
                     )}
                   </div>
                 )}
-              </section>
+              </Paper>
             );
           })}
         </div>

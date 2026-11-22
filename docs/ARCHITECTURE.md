@@ -7,7 +7,7 @@ Iterday 是单用户浏览器 SPA，业务层级为 Epic → Story → Task。�
 | 方面       | 实现                                                                      |
 | ---------- | ------------------------------------------------------------------------- |
 | 前端与构建 | React、TypeScript strict、Vite                                            |
-| 路由与组件 | React Router、Tailwind CSS、shadcn/Radix 组件                             |
+| 路由与组件 | React Router、MUI（Emotion，CSS 变量主题）、Font Awesome、原生 `<dialog>` |
 | 表单与拖拽 | React Hook Form、Zod、dnd-kit                                             |
 | 日期       | date-fns、date-fns-tz，统计时区 `Asia/Tokyo`                              |
 | 身份与数据 | Firebase Authentication Google Provider、Firestore modular Web SDK        |

@@ -1,5 +1,6 @@
-import { Tag } from 'lucide-react';
+import { faTag } from '@fortawesome/free-solid-svg-icons';
 import type { Epic } from '@/domain/types';
+import { Icon } from './icon';
 
 export function EpicTag({
   epic,
@@ -10,7 +11,7 @@ export function EpicTag({
 }) {
   const content = (
     <>
-      <Tag size={11} aria-hidden="true" />
+      <Icon icon={faTag} className="epic-tag-icon" />
       <span>{epic.title}</span>
     </>
   );
