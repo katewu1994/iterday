@@ -1,21 +1,8 @@
 .gantt-page {
   --timeline-ink: color-mix(in srgb, var(--muted), var(--fg) 12%);
   --weekend: color-mix(in srgb, var(--soft), var(--surface) 28%);
-  --bar: #5368bd;
-  --bar-doing: #28745f;
-  --bar-done: #657384;
-  --bar-fg: #fff;
-  --bar-base: #a4afba;
+  --bar-base: var(--line-strong);
   min-width: 0;
-}
-@media (prefers-color-scheme: dark) {
-  .gantt-page {
-    --bar: #94a9fc;
-    --bar-doing: #70b99f;
-    --bar-done: #a1aebc;
-    --bar-fg: #171d23;
-    --bar-base: #647483;
-  }
 }
 .gantt-project,
 .gantt-filterbar,
@@ -54,7 +41,7 @@
 .gantt-project .filter-select {
   font-size: 14px;
   max-width: min(390px, 100%);
-  font-weight: 500;
+  font-weight: 600;
 }
 .gantt-filterbar,
 .timeline-controls {
@@ -67,10 +54,9 @@
   max-width: 190px;
 }
 .segmented {
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   gap: 2px;
-  background: var(--soft);
+  background: var(--accent-soft);
   padding: 3px;
 }
 .segmented button {
@@ -81,17 +67,18 @@
   padding: 6px 10px;
   min-height: 30px;
   color: var(--muted);
-  border-radius: 5px;
-  font-size: 12px;
+  border-radius: 7px;
+  font-size: 13px;
 }
 .segmented [aria-pressed='true'] {
   background: var(--surface);
   color: var(--fg);
-  box-shadow: 0 1px 3px #0001;
+  font-weight: 600;
+  box-shadow: var(--shadow-raised);
 }
 .schedule-summary {
-  font-size: 12px;
-  min-height: 50px;
+  font-size: 13px;
+  min-height: 46px;
   color: var(--muted);
   gap: 6px 16px;
   padding: 7px 0;
@@ -128,9 +115,6 @@
 }
 .timeline-controls .row {
   gap: 3px;
-}
-.timeline-controls .segmented {
-  background: var(--bg);
 }
 .hidden-links,
 .drag-preview {
@@ -215,16 +199,16 @@
   background: var(--bg);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   justify-content: space-between;
 }
 .time-header .text-link {
-  font-size: 11px;
+  font-size: 12px;
 }
 .time-ruler {
   display: grid;
   grid-template-rows: 30px 33px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -345,7 +329,7 @@
 .endpoint h3 {
   font-size: 15px;
   line-height: 1.5;
-  font-weight: 500;
+  font-weight: 600;
   margin-block: 4px;
 }
 .time-story {
@@ -370,11 +354,11 @@
 .time-story strong,
 .timeline-title strong {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .time-story small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .summary-name {
   display: flex;
@@ -396,8 +380,9 @@
   height: 10px;
   border-color: var(--fg);
 }
-.time-task .timeline-mode {
-  display: block;
+.timeline-mode {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .time-task .timeline-item {
   line-height: 1.45;
@@ -415,13 +400,8 @@
 }
 .time-task {
   height: var(--row-height);
-  --plan-color: var(--bar);
-}
-.time-task[data-status='doing'] {
-  --plan-color: var(--bar-doing);
-}
-.time-task[data-status='done'] {
-  --plan-color: var(--bar-done);
+  --plan-color: var(--status);
+  --bar-fg: var(--status-ink);
 }
 .time-task:last-child {
   border-bottom: 0;
@@ -464,7 +444,7 @@
   background: var(--plan-color);
 }
 .timeline-caption {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-left: 14px;
   gap: 6px;
@@ -499,15 +479,20 @@
   border-radius: 5px;
   position: absolute;
   inset: 0;
-  background: var(--plan-color);
+  border: 1px solid var(--plan-color);
+  background: var(--status-soft);
   color: var(--bar-fg);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   min-height: 0;
   padding: 0;
 }
 .plan-bar[data-manual='true'] .bar-body {
-  background-image: repeating-linear-gradient(-45deg, transparent 0 6px, #ffffff28 6px 9px);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--plan-color) 28%, transparent) 6px 9px
+  );
 }
 .plan-bar[data-risk='true'] .bar-body {
   outline: 2px solid color-mix(in srgb, var(--danger), transparent 18%);
@@ -596,8 +581,8 @@
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
-  background: var(--success);
-  color: var(--surface);
+  background: var(--done);
+  color: var(--on-done);
   width: 14px;
   height: 14px;
 }
@@ -628,7 +613,7 @@
 }
 .timeline-legend {
   gap: 8px 20px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   padding: 14px 16px;
   flex-wrap: wrap;
@@ -643,7 +628,8 @@
 .key-plan {
   width: 20px;
   height: 10px;
-  background: var(--bar);
+  border: 1px solid var(--todo);
+  background: var(--todo-soft);
   border-radius: 3px;
 }
 .key-baseline {
@@ -765,11 +751,11 @@
     font-size: 12px;
   }
   .time-story small {
-    font-size: 10px;
+    font-size: 12px;
   }
   .timeline-caption {
     margin-left: 0;
-    font-size: 10px;
+    font-size: 12px;
   }
   .timeline-title {
     gap: 4px;
@@ -1013,11 +999,11 @@
     flex: 1;
   }
   .timeline-controls .row button {
-    font-size: 11px;
+    font-size: 12px;
     width: auto;
   }
   .timeline-controls .segmented button {
     padding-inline: 4px;
-    font-size: 11px;
+    font-size: 12px;
   }
 }

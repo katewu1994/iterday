@@ -4,6 +4,7 @@ import { NavLink, useMatch, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Columns3,
+  Ellipsis,
   Layers3,
   NotebookPen,
   CalendarRange,
@@ -15,7 +16,7 @@ import {
   BookLock,
   Settings,
 } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from './ui/button';
 import type { Repository } from '@/data/repository';
 import { useSpace } from '@/data/space-context';
@@ -30,6 +31,8 @@ const mainLinks: NavigationLink[] = [
   { to: '/board', label: 'Board', icon: Columns3 },
   { to: '/projects', label: 'Projects', icon: Layers3 },
   { to: '/gantt', label: 'Gantt', icon: ChartGantt },
+];
+const planLinks: NavigationLink[] = [
   { to: '/baselines', label: 'Baselines', icon: GitCompareArrows },
 ];
 const reviewLinks: NavigationLink[] = [
@@ -53,18 +56,11 @@ export function AppShell({
   const isBoard = useMatch(repo.base + '/board');
   const isSettings = useMatch('/settings');
   const settingsId = useId();
-  const nav = useRef<HTMLElement>(null);
+  const moreId = useId();
+  const moreButton = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
-  useEffect(() => {
-    const menu = nav.current;
-    const active = menu?.querySelector<HTMLElement>('a[aria-current=page]');
-    if (!menu || !active || menu.scrollWidth <= menu.clientWidth) return;
-    if (
-      active.offsetLeft < menu.scrollLeft ||
-      active.offsetLeft + active.offsetWidth > menu.scrollLeft + menu.clientWidth
-    )
-      menu.scrollLeft = active.offsetLeft - (menu.clientWidth - active.offsetWidth) / 2;
-  }, [pathname, t]);
+  const [moreAt, setMoreAt] = useState<string | null>(null);
+  const moreOpen = moreAt === pathname;
   const management: NavigationLink[] = team
     ? [{ to: '/members', label: 'Members', icon: Users }]
     : owner && accessMode !== 'owner'
@@ -76,6 +72,15 @@ export function AppShell({
       ? [{ to: '/journals', label: 'Team history' as const, icon: BookLock }]
       : []),
   ];
+  const inMore = [...planLinks, ...management, ...links].some(({ to }) =>
+    pathname.startsWith(repo.base + to),
+  );
+  const navLink = ({ to, label, icon: Icon }: NavigationLink) => (
+    <NavLink key={to} to={repo.base + to} onClick={() => setMoreAt(null)}>
+      <Icon />
+      <span>{t(label)}</span>
+    </NavLink>
+  );
   return (
     <div className={`app-shell${isBoard ? ' app-shell-board' : ''}`}>
       <a className="skip-link" href="#main-content">
@@ -96,21 +101,40 @@ export function AppShell({
           </div>
           <SpaceSwitcher repo={repo} username={username} />
         </div>
-        <nav aria-label={t('Main navigation')} ref={nav}>
-          <p className="nav-label">{t('WORKSPACE')}</p>
-          {[...mainLinks, ...management].map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={repo.base + to}>
-              <Icon />
-              <span>{t(label)}</span>
-            </NavLink>
-          ))}
-          <p className="nav-label review-label">{t('REFLECT')}</p>
-          {links.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={repo.base + to}>
-              <Icon />
-              <span>{t(label)}</span>
-            </NavLink>
-          ))}
+        <nav
+          aria-label={t('Main navigation')}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && moreOpen) {
+              setMoreAt(null);
+              moreButton.current?.focus();
+            }
+          }}
+        >
+          <div className="nav-group nav-primary">{mainLinks.map(navLink)}</div>
+          <button
+            type="button"
+            ref={moreButton}
+            className="nav-more-toggle"
+            aria-expanded={moreOpen}
+            aria-controls={moreId}
+            data-current={moreOpen || inMore}
+            onClick={() => setMoreAt(moreOpen ? null : pathname)}
+          >
+            <Ellipsis aria-hidden="true" />
+            {t('More')}
+          </button>
+          {moreOpen && <div className="nav-scrim" onClick={() => setMoreAt(null)} />}
+          <div className="nav-rest" id={moreId} data-open={moreOpen}>
+            <div className="nav-group">{planLinks.map(navLink)}</div>
+            <div className="nav-group" data-divided>
+              {links.map(navLink)}
+            </div>
+            {management.length > 0 && (
+              <div className="nav-group" data-divided>
+                {management.map(navLink)}
+              </div>
+            )}
+          </div>
         </nav>
         <div className="profile">
           <NavLink

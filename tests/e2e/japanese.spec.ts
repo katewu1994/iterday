@@ -3,10 +3,11 @@ import { client, resetData } from '../integration/helpers';
 import { project } from '../integration/planning-fixture';
 import type { queryMetrics } from '../../src/data/query-client';
 import type { Task } from '../../src/domain/types';
+import { follow, rowTool } from './navigation';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function open(page: Page, name: string) {
-  await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+  await follow(page, name);
   await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
 }
 const chooseLanguage = async (page: Page, language: 'ja' | 'en') => {
@@ -73,7 +74,7 @@ test('a Japanese deep link keeps the destination, personal data, filters and pen
     await filter.selectOption('delivery');
     await expect(page.getByRole('article', { name: 'Build' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'Design' })).toHaveCount(0);
-    await expect(page.getByText('タスク2件を読み込み済み')).toBeVisible();
+    await expect(page.getByRole('article')).toHaveCount(2);
     await capture(page, info, 'board');
     const boardReads = await metrics(page);
     await switchTo(page, 'en');
@@ -205,7 +206,9 @@ test.describe('Japanese browser', () => {
       await expect(dialog.getByText('タスク3件を保存しました。')).toBeVisible();
       await dialog.getByRole('link', { name: '比較' }).click();
       await expect(page.getByRole('heading', { name: 'タスクごとの差異' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Done', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('combobox', { name: '基準計画', exact: true }).locator('option:checked'),
+      ).toContainText('Done');
       await expect(page.getByText('確認用')).toBeVisible();
       await capture(page, info, 'baseline');
       await switchTo(page, 'en');
@@ -232,13 +235,13 @@ test('Japanese projects can be restored and team roles, assignees and titles use
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   }
   await createEpic('Done');
-  await button(page, '「Done」をアーカイブ').click();
+  await (await rowTool(page, 'Done', '「Done」をアーカイブ')).click();
   await expect(dialog.getByRole('heading')).toHaveText('エピックをアーカイブしますか？');
   await action('アーカイブ');
   await page.getByLabel('アーカイブ済みを表示').check();
-  await button(page, '「Done」を復元').click();
+  await (await rowTool(page, 'Done', '「Done」を復元')).click();
   await action('復元');
-  await expect(button(page, '「Done」をアーカイブ')).toBeVisible();
+  await rowTool(page, 'Done', '「Done」をアーカイブ');
 
   await open(page, 'アカウント管理');
   await page.getByLabel('アカウント ID', { exact: true }).fill('bad/id');
@@ -276,7 +279,7 @@ test('Japanese projects can be restored and team roles, assignees and titles use
   await dialog.getByLabel('優先度', { exact: true }).selectOption('high');
   await action('タスクを作成');
   await expect(button(page, 'Build {name} 日本語')).toBeVisible();
-  await button(page, '「リリース」をアーカイブ').click();
+  await (await rowTool(page, 'リリース', '「リリース」をアーカイブ')).click();
   await action('アーカイブ');
   await expect(dialog.getByRole('alert')).toContainText('未完了のタスク1件とストーリー1件');
   await action('キャンセル');
@@ -306,7 +309,7 @@ test('Japanese projects can be restored and team roles, assignees and titles use
   await button(page, 'Workspaces · Overview').click();
   await dialog.getByRole('link', { name: /Personal/ }).click();
   await open(page, 'Projects');
-  await expect(button(page, 'Archive Done')).toBeVisible();
+  await rowTool(page, 'Done', 'Archive Done');
   await expect(page.getByRole('heading', { name: 'リリース', exact: true })).toHaveCount(0);
 });
 

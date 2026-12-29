@@ -132,7 +132,7 @@ for (const size of [1000, 10000])
       expect((await read<Task>(c.db, 'tasks', 'synthetic-00000')).status).toBe('doing');
       await page.getByRole('link', { name: 'Overview', exact: true }).click();
       await expect(
-        page.getByText(`${Math.floor(size / 3)} Done / ${size} visible tasks`),
+        page.getByTitle(`${Math.floor(size / 3)} Done / ${size} visible tasks`),
       ).toBeVisible();
       const report = {
         size,

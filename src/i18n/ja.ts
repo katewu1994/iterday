@@ -14,8 +14,7 @@ export const japanese = {
   'Skip to content': '本文へスキップ',
   'Iterday home': 'Iterday ホーム',
   'Main navigation': 'メインナビゲーション',
-  WORKSPACE: 'ワークスペース',
-  REFLECT: '振り返り',
+  More: 'その他',
   Local: 'ローカル',
   emulator: 'エミュレーター',
   'Sign out': 'ログアウト',
@@ -321,6 +320,17 @@ export const japanese = {
   // Board and overview
   Tags: 'タグ',
   'Add Task to To Do': '未着手にタスクを追加',
+  'Task title': 'タスクのタイトル',
+  'Story for the new Task': '新しいタスクのストーリー',
+  'Actions for {name}': '「{name}」の操作',
+  'More information': '詳しい説明',
+  'Nothing else is due soon.': 'ほかに期限の近いタスクはありません。',
+  'Days in this week': 'この週の日付',
+  'More fields': '詳細を入力',
+  Add: '追加',
+  'Task added.': 'タスクを追加しました。',
+  'Tasks by status': 'ステータス別のタスク数',
+  'Discard your unsaved changes?': '保存していない変更を破棄しますか？',
   'No tasks in To Do.': '未着手のタスクはありません。',
   'No tasks in Doing.': '進行中のタスクはありません。',
   'No completed tasks.': '完了したタスクはありません。',
@@ -346,10 +356,8 @@ export const japanese = {
   'Totals unavailable': '集計を取得できません',
   'Refresh totals': '集計を更新',
   'Active Stories': '進行中のストーリー',
-  'Across active Epics': '有効なエピックが対象',
   'In progress': '進行中のタスク',
   'Latest Done this week': '今週の完了件数',
-  'Each Task’s latest Done time': '直近の完了日時で集計',
   'Task completion ratio': 'タスク完了率',
   'No projects yet': 'プロジェクトはまだありません',
   'Create your first project': '最初のプロジェクトを作成',
@@ -358,24 +366,17 @@ export const japanese = {
   'No active projects in this team.': 'このチームには有効なプロジェクトがありません。',
   'In focus': '作業中のタスク',
   'Open board': 'ボードを開く',
-  'The tasks you’re working on right now.': '今取り組んでいるタスクです。',
   'Nothing in progress right now.': '進行中のタスクはありません。',
   'Choose a next step': '次のタスクを選ぶ',
   'The last 7 days': '過去7日間',
   'Loading status totals…': 'ステータスを集計中…',
   'Latest Done': '完了に変更',
   'Latest Doing': '進行中に変更',
-  'One latest time per Task and status, including archived Tasks.':
-    '各ステータスに最後に移行した日を集計します。アーカイブ済みのタスクも含みます。',
   'Coming up': '期限が近いタスク',
-  'Overdue and due within the next 7 days.':
-    '期限を過ぎたタスクと、7日以内に期限を迎えるタスクです。',
   'No upcoming due dates.': '期限が近いタスクはありません。',
   'Write a daily review': '日次レビューを書く',
   'Project progress': 'プロジェクトの進捗',
   'All projects': 'すべてのプロジェクト',
-  'Current visible task counts, grouped by Epic and Story.':
-    '表示対象のタスクをエピックとストーリーごとに集計します。',
   'Loading project totals…': 'プロジェクトを集計中…',
   'More projects': 'プロジェクトをさらに表示',
   'No projects to show.': '表示できるプロジェクトはありません。',
@@ -386,7 +387,6 @@ export const japanese = {
   'Due {date}': '期限 {date}',
   '{status} column': '{status}の列',
   'Moved to {status}.': '「{status}」に移動しました。',
-  '{count} tasks loaded': 'タスク{count}件を読み込み済み',
   'Totals updated {time}': '集計更新 {time}',
   '{count} tasks ready to start': '未着手 {count}件',
   '{done} Done / {total} visible tasks': '表示中の{total}件のうち{done}件完了',
@@ -425,8 +425,6 @@ export const japanese = {
   'All team members can read this version.': 'チームの全メンバーがこのバージョンを閲覧できます。',
   'Only you can read this version.': 'このバージョンを閲覧できるのは自分だけです。',
   'Saved versions': '保存済みのバージョン',
-  'Includes versions of archived and deleted Epics.':
-    'アーカイブ済み・削除済みのエピックも含みます。',
   'No baseline yet': '基準計画なし',
   'Select an active Epic above to view its plan.': '上で有効なエピックを選ぶと計画を確認できます。',
   'No saved versions to show.': '表示できるバージョンはありません。',
@@ -449,12 +447,9 @@ export const japanese = {
   'Saved plan only': '保存済みの計画のみ',
   'Read only · Comparisons are currently paused.': '読み取り専用です。現在、比較機能は停止中です。',
   Comparison: '比較',
-  'Current plan and actuals': '現在の計画と実績',
-  '· Live': '・ 最新',
   'Show on Gantt': 'ガントチャートで表示',
   'Reading task dates…': 'タスクの日付を読み込み中…',
   'Saved plan': '保存済みの計画',
-  'Compare saved plans, scope and delivery dates.': '保存した計画、対象範囲、納期を比較できます。',
   'Saved versions are available in read-only mode.': '保存したバージョンは読み取り専用です。',
   'All versions': 'すべてのバージョン',
   'Historical Epic': '過去のエピック',
@@ -682,6 +677,7 @@ export const japanese = {
   ' (paused)': '（一時停止中）',
 
   // Projects
+  Edit: '編集',
   Restore: '復元',
   Archive: 'アーカイブ',
   'Choose a status to restore this Story.':
@@ -758,7 +754,6 @@ export const japanese = {
   'Archive {name}': '「{name}」をアーカイブ',
   'Restore {name}': '「{name}」を復元',
   'Delete {name} permanently': '「{name}」を完全に削除',
-  '{count} active Epics': '有効なエピック{count}件',
   'Expand {name}': '「{name}」を展開',
   'Collapse {name}': '「{name}」を折りたたむ',
   'Gantt · {name}': 'ガントチャート ・ {name}',
@@ -794,8 +789,6 @@ export const japanese = {
   'Not saved yet': '未保存',
   'Only you can read this text and your saved snapshot.':
     '本文と保存した集計結果を閲覧できるのは自分だけです。',
-  'Your words, separate from the live task summary.':
-    'タスクの最新の集計とは別に、自分の言葉で記録できます。',
   'A newer saved version is available. Your text has been kept.':
     '新しい保存内容があります。入力中の文章は保持されています。',
   'Replace your unsaved text with the saved version?':
@@ -803,9 +796,7 @@ export const japanese = {
   'Load saved review': '保存済みのレビューを読み込む',
   'Archived team · Read only': 'アーカイブ済みのチーム ・ 読み取り専用',
   'Review saved.': 'レビューを保存しました。',
-  'Save when you’re ready. Empty fields are okay.': '空欄があっても保存できます。',
   'Save review': 'レビューを保存',
-  'The live summary may change.': '最新の集計結果は変わることがあります。',
   'Reload to reconnect.': '再読み込みすると再接続します。',
   'Loading task summary…': 'タスクの集計を読み込み中…',
   'Team statistics': 'チームの統計',
@@ -816,17 +807,12 @@ export const japanese = {
   'Each Task counts once per status at its latest time. Re-entering a status replaces its earlier time. Includes archived Tasks; deleted Tasks are excluded.':
     '各タスクはステータスごとに最後に移行した日時で1回だけ集計します。同じステータスに戻ると日時が更新されます。アーカイブしたタスクを含み、削除したタスクは除きます。',
   'No task records in this period': 'この期間にはタスクの記録がありません',
-  'You can still write a reflection.': '記録がなくても振り返りを入力できます。',
   'Latest Done vs. previous week': '完了件数の前週比',
   'No task records in the previous week to compare.': '前週に比較できるタスクの記録がありません。',
   'No task records this week': '今週のタスク記録なし',
-  'Current active Stories without a latest Task status time in this week.':
-    '今週、タスクのステータス変更が記録されていない進行中のストーリーです。',
   'Loading your saved reflection…': '保存済みの振り返りを読み込み中…',
   'Discard unsaved review text and change the period?':
     '未保存のレビューを破棄して期間を変更しますか？',
-  'Shared team statistics · Private reflections':
-    'チームの統計は共有されます。振り返りは非公開です。',
   'Previous period': '前の期間',
   Day: '日付',
   'Week containing': '週に含まれる日付',
@@ -879,8 +865,6 @@ export const japanese = {
   'Access restored': '利用を再開しました',
   'An entry for this ID already exists. Manage it in the list.':
     'この ID は登録済みです。一覧から管理してください。',
-  'Approve access to Iterday. Team membership is managed separately.':
-    'Iterday の利用を承認します。チームへの参加は別途管理します。',
   'Invite an account': 'アカウントを招待',
   'Verify the person and their account ID privately. Invitations appear at sign-in and expire after seven days.':
     '本人とアカウント ID を個別に確認してください。招待はログイン時に表示され、有効期限は7日間です。',
@@ -911,8 +895,6 @@ export const japanese = {
   Created: '作成',
   'No text saved for this period.': 'この期間の文章は保存されていません。',
   'Load more reviews': 'レビューをさらに読み込む',
-  'Your private reviews and saved statistics, including teams you’ve left.':
-    '離れたチームも含め、自分だけのレビューと保存済みの統計を確認できます。',
   'All team journals': 'すべてのチームの記録',
   'Loading journals…': '記録を読み込み中…',
   'No saved team reviews': 'チームのレビューはまだありません',

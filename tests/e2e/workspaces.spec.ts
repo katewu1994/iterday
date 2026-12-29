@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { client, hierarchy, resetData } from '../integration/helpers';
 import type { queryMetrics } from '../../src/data/query-client';
+import { follow } from './navigation';
 
 // Importing a route during access checks must never start its data hooks.
 async function noWorkspaceReads(page: Page) {
@@ -14,7 +15,7 @@ async function noWorkspaceReads(page: Page) {
 }
 
 async function link(page: Page, name: string) {
-  await page.getByRole('link', { name, exact: true }).click();
+  await follow(page, name);
 }
 async function workspaces(page: Page) {
   await page.getByRole('button', { name: /^Workspaces ·/ }).click();
@@ -202,10 +203,10 @@ test('approve accounts, manage two teams, assign work, isolate reviews and remov
     await dialog.getByRole('button', { name: 'Remove member', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(guest.getByRole('heading', { name: 'Team unavailable' })).toBeVisible();
-    await link(guest, 'Return to Personal');
+    await guest.getByRole('link', { name: 'Return to Personal', exact: true }).click();
     await link(guest, 'Team history');
     await guest.getByRole('button', { name: /Alpha/ }).click();
-    await guest.locator('.journal-entries summary').first().click();
+    await guest.locator('.journal-entries > details > summary').first().click();
     await expect(guest.getByText('Partner only')).toBeVisible();
     await expect(guest.getByText('Owner only')).toHaveCount(0);
     await link(page, 'Board');

@@ -42,7 +42,7 @@ vi.mock('@/data/dashboard-queries', () => ({
 }));
 vi.mock('@/features/dashboard/project-progress', () => ({ ProjectProgress: () => null }));
 
-it('keeps the dashboard usable with invalid stored due dates and excludes them from upcoming dates', () => {
+it('keeps the dashboard usable with invalid stored due dates and lists each due Task once', () => {
   const clocks = { createdAt: Timestamp.fromMillis(1), updatedAt: Timestamp.fromMillis(1) };
   const data: Workspace = {
     epics: [{ ...clocks, id: 'e', title: 'Epic', status: 'active', sortOrder: 1024 }],
@@ -69,7 +69,11 @@ it('keeps the dashboard usable with invalid stored due dates and excludes them f
   const upcoming = screen.getByRole('heading', { name: 'Coming up' }).closest('section')!;
   expect(within(upcoming).queryByText('Task 0')).not.toBeInTheDocument();
   expect(within(upcoming).queryByText('Task 1')).not.toBeInTheDocument();
-  expect(within(upcoming).getByText('Task 2')).toBeInTheDocument();
+  // A Task in focus shows its due date there and is not listed a second time.
+  expect(within(upcoming).queryByText('Task 2')).not.toBeInTheDocument();
+  expect(within(upcoming).getByText('Nothing else is due soon.')).toBeInTheDocument();
+  const focus = screen.getByRole('heading', { name: 'In focus' }).closest('section')!;
+  expect(within(focus).getByText('Task 2')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Activity history' })).not.toBeInTheDocument();
   expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
 });

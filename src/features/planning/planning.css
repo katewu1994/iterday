@@ -3,7 +3,7 @@
 }
 .planning-page .page-header {
   flex-wrap: wrap;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 .planning-toolbar,
 .planning-toolbar label {
@@ -52,10 +52,10 @@
   align-items: center;
   gap: 8px 16px;
   border-top: 1px solid var(--line);
+  border-radius: 0;
 }
 .version-list li a:hover {
-  color: var(--accent);
-  background: var(--bg);
+  background: var(--soft);
 }
 .version-list p,
 .version-meta p,
@@ -73,23 +73,11 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.version-pair .field {
+  margin-bottom: 8px;
+}
 .version-meta {
-  padding: 16px;
-  background: var(--bg);
-  border-radius: 8px;
   overflow-wrap: anywhere;
-}
-.version-meta small {
-  color: var(--accent);
-  font-weight: 500;
-}
-.version-meta h3 {
-  font-size: 16px;
-  margin: 5px 0;
-}
-.version-meta .text-link {
-  display: inline-block;
-  margin-top: 8px;
 }
 .version-meta p {
   white-space: pre-wrap;
@@ -104,7 +92,7 @@
 }
 .scope-metrics strong {
   font-size: 17px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .variance {
@@ -112,7 +100,10 @@
   display: inline-block;
   min-width: 3ch;
   text-align: end;
-  font-weight: 500;
+  font-weight: 600;
+}
+.variance.muted {
+  font-weight: 400;
 }
 .variance.late {
   color: var(--danger);
@@ -126,7 +117,7 @@
   padding-top: 18px;
   margin: 18px 0 0;
 }
-.progress-snapshot summary {
+.progress-snapshot > details > summary {
   cursor: pointer;
   display: list-item;
   font-size: 13px;
@@ -150,8 +141,8 @@
   color: var(--muted);
 }
 .progress-grid dd {
-  font-size: 22px;
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 600;
 }
 .baseline-progress {
   margin-top: 20px;
@@ -177,7 +168,7 @@
   margin-top: 0;
 }
 .comparison .section-toolbar {
-  margin: 0;
+  margin: 0 0 8px;
   flex-wrap: wrap;
 }
 .table-scroll {
@@ -185,7 +176,7 @@
   max-height: 68dvh;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   isolation: isolate;
 }
 .variance-table {
@@ -204,7 +195,7 @@
   border-bottom: 1px solid var(--line);
 }
 .variance-table th {
-  font-weight: 500;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .variance-table thead th {
@@ -224,6 +215,9 @@
 .variance-table thead th:first-child {
   z-index: 3;
 }
+.variance-table small {
+  font-size: 12px;
+}
 .variance-table th > small {
   display: block;
   color: var(--muted);
@@ -236,7 +230,7 @@
   border-bottom: 0;
 }
 .variance-table tbody tr:hover > * {
-  background: var(--bg);
+  background: var(--soft);
 }
 .comparison-dates > small {
   display: block;
@@ -249,7 +243,7 @@
 }
 @media (pointer: coarse) {
   .comparison .checkbox-label,
-  .progress-snapshot summary,
+  .progress-snapshot > details > summary,
   .planning-page .text-link,
   .planning-page select {
     min-height: 44px;
@@ -337,7 +331,7 @@
   .variance-table td::before {
     content: attr(data-heading);
     display: block;
-    font-weight: 500;
+    font-weight: 600;
     font-size: 12px;
     margin-bottom: 4px;
     overflow-wrap: anywhere;

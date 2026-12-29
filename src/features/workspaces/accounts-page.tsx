@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Hint } from '@/components/hint';
 import { ErrorMessage, Loading } from '@/components/feedback';
 import { ConflictError } from '@/data/conflict';
 import { useWorkspace } from '@/data/workspace-context';
@@ -89,20 +90,17 @@ function Directory() {
   return (
     <div className="management">
       <header className="page-header">
-        <div>
-          <h1>{t('Accounts')}</h1>
-          <p className="muted">
-            {t('Approve access to Iterday. Team membership is managed separately.')}
-          </p>
-        </div>
+        <h1>{t('Accounts')}</h1>
       </header>
       <section className="panel">
-        <h2>{t('Invite an account')}</h2>
-        <p className="panel-subtitle">
-          {t(
-            'Verify the person and their account ID privately. Invitations appear at sign-in and expire after seven days.',
-          )}
-        </p>
+        <div className="heading-hint">
+          <h2>{t('Invite an account')}</h2>
+          <Hint>
+            {t(
+              'Verify the person and their account ID privately. Invitations appear at sign-in and expire after seven days.',
+            )}
+          </Hint>
+        </div>
         <form
           noValidate
           className="inline-form"

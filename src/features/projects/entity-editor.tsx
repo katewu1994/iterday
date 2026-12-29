@@ -40,6 +40,8 @@ export interface EditorTarget {
   kind: EntityKind;
   entity?: AnyEntity;
   parentId?: string;
+  /** Carries a title typed in quick add into the full form. */
+  title?: string;
 }
 export function EntityEditor({
   target,
@@ -69,7 +71,7 @@ export function EntityEditor({
   } = useForm<EditorValues>({
     resolver: zodResolver(editorSchema),
     defaultValues: {
-      title: baseline?.title ?? '',
+      title: baseline?.title ?? target.title ?? '',
       description: baseline?.description ?? '',
       parentId:
         baseline && 'epicId' in baseline
@@ -95,7 +97,8 @@ export function EntityEditor({
       ? t('Edit schedule & dependencies')
       : t('View schedule');
   const hasPlan = !samePlan(schedule, taskPlan({}));
-  useUnsavedChanges(isDirty || assignee !== (task?.assigneeUid ?? null) || hasPlan || isSubmitting);
+  const dirty = isDirty || !!target.title || assignee !== (task?.assigneeUid ?? null) || hasPlan;
+  useUnsavedChanges(dirty || isSubmitting);
   const parents =
     kind === 'story' ? data.epics.filter((e) => e.status === 'active') : visibleStories(data);
   const submit = handleSubmit(async (values) => {
@@ -218,15 +221,28 @@ export function EntityEditor({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !isSubmitting) onClose();
+        // Escape and a stray click beside the panel must not lose typed work.
+        if (open || isSubmitting) return;
+        if (!dirty || window.confirm(t('Discard your unsaved changes?'))) onClose();
       }}
+      side
       title={t(baseline ? 'Edit {name}' : 'New {name}', { name })}
     >
-      <p className="muted text-xs mb-4">
-        {team?.name ?? t('Personal')}
-        {!permissions.edit ? t(' · Read only') : ''}
-      </p>
-      <form onSubmit={submit} noValidate>
+      {(team || !permissions.edit) && (
+        <p className="muted editor-context">
+          {team?.name ?? t('Personal')}
+          {!permissions.edit ? t(' · Read only') : ''}
+        </p>
+      )}
+      <form
+        onSubmit={submit}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || isSubmitting) return;
+          event.preventDefault();
+          void submit();
+        }}
+        noValidate
+      >
         <fieldset disabled={!permissions.edit || isSubmitting}>
           <div className="field">
             <label htmlFor="entity-title">{t('Title')}</label>
@@ -264,6 +280,18 @@ export function EntityEditor({
               )}
             </fieldset>
           )}
+          {kind === 'task' && baseline && (
+            <div className="field">
+              <label htmlFor="entity-task-status">{t('Status')}</label>
+              <select id="entity-task-status" className="field-input" {...register('taskStatus')}>
+                {taskStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {t.label(statusLabels[status])}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {kind !== 'epic' && (
             <div className="field">
               <label htmlFor="entity-parent">{kind === 'story' ? t('Epic') : t('Story')}</label>
@@ -287,15 +315,6 @@ export function EntityEditor({
               )}
             </div>
           )}
-          <div className="field">
-            <label htmlFor="entity-description">
-              {t('Description')} <span className="muted">{t('(optional)')}</span>
-            </label>
-            <Textarea id="entity-description" maxLength={10000} {...register('description')} />
-            {errors.description && (
-              <p className="field-error">{t.message(errors.description.message)}</p>
-            )}
-          </div>
           {kind === 'story' && !baseline && (
             <div className="field">
               <label htmlFor="entity-status">{t('Status')}</label>
@@ -303,18 +322,6 @@ export function EntityEditor({
                 {storyStatuses.map((s) => (
                   <option key={s} value={s}>
                     {t.label(statusLabels[s])}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {kind === 'task' && baseline && (
-            <div className="field">
-              <label htmlFor="entity-task-status">{t('Status')}</label>
-              <select id="entity-task-status" className="field-input" {...register('taskStatus')}>
-                {taskStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {t.label(statusLabels[status])}
                   </option>
                 ))}
               </select>
@@ -344,6 +351,15 @@ export function EntityEditor({
               </div>
             </div>
           )}
+          <div className="field">
+            <label htmlFor="entity-description">
+              {t('Description')} <span className="muted">{t('(optional)')}</span>
+            </label>
+            <Textarea id="entity-description" maxLength={10000} {...register('description')} />
+            {errors.description && (
+              <p className="field-error">{t.message(errors.description.message)}</p>
+            )}
+          </div>
           {kind === 'task' && !task && repo.planningMode !== 'read-only' && (
             <details className="schedule-details">
               <summary>{t('Add a schedule (optional)')}</summary>

@@ -1,9 +1,3 @@
-.sidebar {
-  gap: 22px;
-  padding-block: 23px 18px;
-  overflow-y: auto;
-}
-.space-brand,
 .account-section,
 .account-id,
 .space-list {
@@ -12,77 +6,12 @@
   gap: 12px;
   min-width: 0;
 }
-.space-identity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.space-identity .badge {
-  margin-inline-start: 6px;
-  font-size: 11px;
-  line-height: 1.5;
-  gap: 3px;
-  white-space: nowrap;
-}
-:lang(ja).sidebar nav a {
-  padding-inline: 8px;
-  gap: 7px;
-}
-:lang(ja).sidebar nav svg {
-  flex-shrink: 0;
-}
-.space-picker {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  font-weight: 500;
-}
-.space-picker > span {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: left;
-}
-.space-picker svg,
 .space-option svg,
 .account-section svg {
   flex-shrink: 0;
 }
-.sidebar nav {
-  gap: 2px;
-}
-.sidebar nav a {
-  padding: 9px 12px;
-  font-size: 13px;
-}
-.sidebar nav a:hover,
-.space-option:hover,
-.space-picker:hover {
-  color: var(--accent);
+.space-option:hover {
   background: var(--accent-soft);
-}
-.sidebar .review-label {
-  margin-top: 18px;
-}
-@media (min-width: 701px) and (max-height: 760px) {
-  .sidebar {
-    gap: 12px;
-    padding-block: 14px 12px;
-  }
-  .space-brand {
-    gap: 8px;
-  }
-  .sidebar .review-label {
-    margin-top: 10px;
-  }
 }
 .workspace-notice {
   display: flex;
@@ -117,7 +46,7 @@
   min-width: 0;
 }
 .space-option[aria-current='true'] {
-  color: var(--accent);
+  font-weight: 600;
   background: var(--accent-soft);
 }
 .space-option small {
@@ -158,7 +87,7 @@
   overflow-wrap: anywhere;
 }
 .management > .panel {
-  margin-bottom: 20px;
+  margin-bottom: 34px;
 }
 .management.settings-page {
   max-width: 540px;
@@ -173,7 +102,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-weight: 500;
+  font-weight: 550;
 }
 .language-setting .language-control {
   width: min(154px, 100%);
@@ -219,7 +148,8 @@
   margin-top: 10px;
   color: var(--success);
 }
-.management-list {
+.management-list,
+.heading-hint + .row {
   margin-top: 14px;
 }
 .management-list > li,
@@ -269,7 +199,7 @@
   padding-block: 8px;
 }
 .journal-entries summary {
-  font-weight: 500;
+  font-weight: 550;
 }
 .journal-entries details > div {
   margin: 14px 0;
@@ -289,58 +219,6 @@
 }
 
 @media (max-width: 700px) {
-  .sidebar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px 10px;
-    padding: 8px 14px;
-    overflow: visible;
-  }
-  .space-brand {
-    flex-direction: row;
-    gap: 14px;
-    align-items: center;
-  }
-  .space-picker {
-    max-width: 180px;
-    flex: 1;
-    font-size: 12px;
-  }
-  .space-identity {
-    flex-direction: column;
-    line-height: 1.1;
-    align-items: flex-start;
-    gap: 2px;
-  }
-  .space-identity .badge {
-    margin: 0;
-    padding: 0;
-    font-size: 10px;
-    background: transparent;
-  }
-  .space-identity .badge > span {
-    display: none;
-  }
-  .sidebar nav {
-    position: relative;
-    grid-column: 1 / -1;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
-  }
-  .profile {
-    grid-row: 1;
-    grid-column: 2;
-  }
-  .sidebar nav a {
-    padding: 10px;
-    min-height: 44px;
-    font-size: 13px;
-    flex: 0 0 auto;
-  }
-  .sidebar nav a:first-child {
-    margin-inline-start: 0;
-  }
   .management .page-header {
     flex-wrap: wrap;
   }
@@ -348,9 +226,7 @@
 @media (pointer: coarse) {
   .space-option,
   .management button,
-  .space-picker,
   .journal-entries summary,
-  .sidebar nav a,
   [role='dialog'] button {
     min-height: 44px;
   }
@@ -362,16 +238,6 @@
   .inline-form input {
     min-height: 44px;
     font-size: 16px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }
 
@@ -393,29 +259,23 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.task-card > .assignee {
-  display: flex;
-  margin-top: 6px;
-}
 .project-planning {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 16px;
-  margin: 0 0 0 98px;
-  font-size: 12px;
+  margin-left: 8px;
+  font-size: 13px;
 }
 .project-planning .text-link {
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  font-size: 12px;
 }
 .project-filters {
   margin-bottom: 18px;
 }
-.project-filters,
-.team-board-toolbar .filter-row {
+.project-filters {
   flex-wrap: wrap;
 }
 .schedule-details {
@@ -423,8 +283,7 @@
 }
 .schedule-details summary {
   cursor: pointer;
-  color: var(--accent);
-  font-weight: 500;
+  font-weight: 550;
   padding: 6px 0;
 }
 .plan-fields {
@@ -462,12 +321,6 @@
   font-size: 13px;
 }
 @media (max-width: 980px) {
-  .project-task {
-    flex-wrap: wrap;
-  }
-  .project-task .task-title-button {
-    min-width: 130px;
-  }
   .filter-row .filter-select {
     min-width: 0;
     max-width: min(100%, 190px);
@@ -475,14 +328,17 @@
 }
 @media (max-width: 700px) {
   .project-planning {
-    margin: 4px 0 0 47px;
+    width: 100%;
+    margin: 0 0 0 46px;
   }
   .project-planning .text-link {
     min-height: 42px;
   }
   .project-task > .assignee {
     order: 2;
-    flex: 1;
+    flex: 1 0 100%;
+    max-width: none;
+    padding: 0 0 6px 98px;
   }
   .filter-row .filter-select {
     max-width: none;
@@ -490,13 +346,6 @@
     width: auto;
     min-height: 44px;
     font-size: 13px !important;
-  }
-  .team-board-toolbar {
-    flex-wrap: wrap;
-    gap: 0 8px;
-  }
-  .team-board-toolbar > .muted {
-    display: none;
   }
 }
 @media (max-width: 420px) {
@@ -507,20 +356,7 @@
   }
 }
 
-@media (max-width: 470px) {
-  .sidebar {
-    column-gap: 6px;
-    padding-inline: 10px;
-  }
-  .space-brand {
-    gap: 9px;
-  }
-}
 @media (max-width: 355px) {
-  .space-picker {
-    padding-inline: 6px;
-    gap: 4px;
-  }
   .settings-page .form-actions button {
     padding-inline: 8px;
   }

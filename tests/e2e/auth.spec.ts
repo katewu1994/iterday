@@ -75,8 +75,10 @@ test('the pre-provisioned login keeps its name, creates and joins teams without 
   await passwordField.fill(password);
   await passwordField.press('Enter');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Team history' })).toHaveCount(1);
+  // Phones fold these links into the More menu.
+  const link = (name: string) => page.getByRole('link', { name, includeHidden: true });
+  await expect(link('Accounts')).toHaveCount(0);
+  await expect(link('Team history')).toHaveCount(1);
   await expect(page.locator('.profile-account')).toHaveText('Test account' + account);
   await expect(page.getByLabel('Username', { exact: true })).toHaveValue(account);
   await page.getByLabel('Username', { exact: true }).fill('テスト 李');

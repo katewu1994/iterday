@@ -9,19 +9,22 @@ export function Dialog({
   onOpenChange,
   title,
   description,
+  side = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  /** Open beside the page instead of over it, for editing in context. */
+  side?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[2px]" />
+        <DialogPrimitive.Overlay className="dialog-overlay" data-side={side} />
         <DialogPrimitive.Content
           onOpenAutoFocus={(event) => {
             // Assignment lists and retry controls may precede the actions.
@@ -38,10 +41,11 @@ export function Dialog({
             }
           }}
           {...(description ? {} : { 'aria-describedby': undefined })}
-          className="fixed left-1/2 top-1/2 z-50 w-[calc(100%_-_32px)] max-w-lg max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-[var(--surface)] p-6 shadow-xl"
+          className="dialog-content"
+          data-side={side}
         >
           <DialogPrimitive.Title
-            className={`text-xl font-medium pr-8 ${description ? '' : 'mb-6'}`}
+            className={`text-xl font-semibold pr-8 ${description || side ? '' : 'mb-6'}`}
           >
             {title}
           </DialogPrimitive.Title>

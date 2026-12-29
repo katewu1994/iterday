@@ -3,7 +3,7 @@ import { BaselineProgress } from '@/features/planning/comparison';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, ChevronLeft, ChevronRight, FilePenLine, Save } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Save } from 'lucide-react';
 import { usePeriodTasks, useRelatedWorkspace } from '@/data/use-task-queries';
 import { WorkspaceScope, useWorkspace } from '@/data/workspace-context';
 import { useSpace } from '@/data/space-context';
@@ -21,8 +21,10 @@ import { taskPeriodMetrics, tasksInPeriod, type TaskPeriodMetrics } from '@/doma
 import { visibleStories } from '@/domain/selectors';
 import { errorMessage } from '@/domain/validation';
 import type { Review, Task } from '@/domain/types';
+import { useToday } from '@/lib/use-today';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
 import { ErrorMessage, Loading } from '@/components/feedback';
+import { Hint } from '@/components/hint';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
 
@@ -111,11 +113,11 @@ function ReviewForm({
           {isDirty ? t('Unsaved changes') : baseline ? t('Saved review') : t('Not saved yet')}
         </span>
       </div>
-      <p className="panel-subtitle">
-        {team
-          ? t('Only you can read this text and your saved snapshot.')
-          : t('Your words, separate from the live task summary.')}
-      </p>
+      {team && (
+        <p className="panel-subtitle">
+          {t('Only you can read this text and your saved snapshot.')}
+        </p>
+      )}
       {changedElsewhere && !isSubmitting && (
         <div className="review-conflict">
           <p>{t('A newer saved version is available. Your text has been kept.')}</p>
@@ -143,6 +145,11 @@ function ReviewForm({
         onChange={() => {
           onDirty(true);
           setSaved(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          if (enabled && permissions.edit && !isSubmitting) event.currentTarget.requestSubmit();
         }}
         noValidate
       >
@@ -174,12 +181,11 @@ function ReviewForm({
                 <Check size={14} />
                 {t('Review saved.')}
               </>
-            ) : baseline ? (
+            ) : (
+              baseline &&
               t('Last saved {time} JST', {
                 time: formatEventTime(baseline.updatedAt.toDate(), t.lang),
               })
-            ) : (
-              t('Save when you’re ready. Empty fields are okay.')
             )}
           </p>
           <Button type="submit" disabled={isSubmitting || !enabled || !permissions.edit}>
@@ -207,8 +213,7 @@ function ReviewForm({
                   done: String(baseline.summarySnapshot.completionEvents ?? 0),
                   created: String(baseline.summarySnapshot.tasksCreated ?? 0),
                 },
-              )}{' '}
-          {t('The live summary may change.')}
+              )}
         </p>
       )}
     </section>
@@ -294,6 +299,22 @@ function ReviewSession({
   return (
     <WorkspaceScope data={data}>
       <div className="review-layout">
+        <div>
+          {saved.error ? (
+            <ErrorMessage>{saved.error}</ErrorMessage>
+          ) : !saved.ready ? (
+            <Loading label={t('Loading your saved reflection…')} />
+          ) : (
+            <ReviewForm
+              type={type}
+              date={date}
+              incoming={saved.data}
+              summary={summary}
+              enabled={!!ready}
+              onDirty={onDirty}
+            />
+          )}
+        </div>
         <div className="review-summary">
           {queryError ? (
             <ErrorMessage>
@@ -305,15 +326,17 @@ function ReviewSession({
             <section className="panel">
               <div className="panel-title">
                 <h2>{team ? t('Team statistics') : t('Task summary')}</h2>
-                <span className="badge accent">{t('Live')}</span>
+                <Hint>
+                  {t(
+                    type === 'daily'
+                      ? 'Latest status times in this day · JST.'
+                      : 'Latest status times in this week · JST.',
+                  )}{' '}
+                  {t(
+                    'Each Task counts once per status at its latest time. Re-entering a status replaces its earlier time. Includes archived Tasks; deleted Tasks are excluded.',
+                  )}
+                </Hint>
               </div>
-              <p className="panel-subtitle">
-                {t(
-                  type === 'daily'
-                    ? 'Latest status times in this day · JST.'
-                    : 'Latest status times in this week · JST.',
-                )}
-              </p>
               <div className="review-stat-grid">
                 {(
                   [
@@ -323,22 +346,15 @@ function ReviewSession({
                     { label: t('Latest Done'), key: 'done' },
                   ] as const
                 ).map((metric) => (
-                  <div key={metric.key}>
+                  <div key={metric.key} data-status={metric.key}>
                     <strong>{summary[metric.key]}</strong>
                     <span>{metric.label}</span>
                   </div>
                 ))}
               </div>
-              <p className="metric-note">
-                {t(
-                  'Each Task counts once per status at its latest time. Re-entering a status replaces its earlier time. Includes archived Tasks; deleted Tasks are excluded.',
-                )}
-              </p>
               {!tasks.length ? (
                 <div className="no-activity">
-                  <FilePenLine size={22} />
                   <h3>{t('No task records in this period')}</h3>
-                  <p>{t('You can still write a reflection.')}</p>
                 </div>
               ) : (
                 <GroupedTasks tasks={tasks} start={range.start} end={range.end} />
@@ -367,29 +383,10 @@ function ReviewSession({
           {ready && type === 'weekly' && quiet.length > 0 && (
             <section className="panel quiet-stories">
               <h3>{t('No task records this week')}</h3>
-              <p className="panel-subtitle">
-                {t('Current active Stories without a latest Task status time in this week.')}
-              </p>
               {quiet.map((story) => (
                 <p key={story.id}>{story.title}</p>
               ))}
             </section>
-          )}
-        </div>
-        <div>
-          {saved.error ? (
-            <ErrorMessage>{saved.error}</ErrorMessage>
-          ) : !saved.ready ? (
-            <Loading label={t('Loading your saved reflection…')} />
-          ) : (
-            <ReviewForm
-              type={type}
-              date={date}
-              incoming={saved.data}
-              summary={summary}
-              enabled={!!ready}
-              onDirty={onDirty}
-            />
           )}
         </div>
       </div>
@@ -398,7 +395,7 @@ function ReviewSession({
 }
 export default function ReviewsPage({ type }: { type: Review['type'] }) {
   const t = useT();
-  const { team } = useSpace();
+  const today = useToday();
   const [date, setDate] = useState(todayKey);
   const [dirty, setDirty] = useState(false);
   const range = period(type, date);
@@ -418,58 +415,77 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
   }
   return (
     <>
-      <header className="page-header">
+      <header className="page-header review-header">
         <div>
+          <p className="eyebrow">
+            {type === 'weekly' ? (
+              <>
+                {displayWeekRange(range.startKey, range.endKey, t.lang)} ·{' '}
+                <span>
+                  {t('{year}-W{week}', {
+                    year: range.periodKey.slice(0, 4),
+                    week: range.periodKey.slice(6),
+                  })}
+                </span>
+              </>
+            ) : (
+              displayDate(date, 'EEEE, MMMM d, yyyy', t.lang)
+            )}
+          </p>
           <h1>{type === 'daily' ? t('Daily review') : t('Weekly review')}</h1>
-          {team && <p className="muted">{t('Shared team statistics · Private reflections')}</p>}
         </div>
-        <span className="review-period-label">
-          {type === 'weekly'
-            ? t('{year}-W{week}', {
-                year: range.periodKey.slice(0, 4),
-                week: range.periodKey.slice(6),
-              })
-            : displayDate(date, 'EEE, MMM d', t.lang)}
-        </span>
-      </header>
-      <div className="review-date-bar">
-        <div className="row">
+        <div className="review-date-bar">
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon"
             aria-label={t('Previous period')}
             onClick={() => choose(shiftDate(date, type === 'daily' ? -1 : -7))}
           >
             <ChevronLeft />
           </Button>
-          <label className="date-picker">
-            <span>{type === 'daily' ? t('Day') : t('Week containing')}</span>
-            <Input
-              aria-label={type === 'daily' ? t('Review date') : t('Week containing')}
-              type="date"
-              value={date}
-              onChange={(e) => choose(e.target.value)}
-            />
-          </label>
+          <Input
+            aria-label={type === 'daily' ? t('Review date') : t('Week containing')}
+            type="date"
+            value={date}
+            onChange={(e) => choose(e.target.value)}
+          />
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon"
             aria-label={t('Next period')}
             onClick={() => choose(shiftDate(date, type === 'daily' ? 1 : 7))}
           >
             <ChevronRight />
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => choose(todayKey())}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={period(type, today).id === range.id}
+            onClick={() => choose(today)}
+          >
             {type === 'daily' ? t('Today') : t('This week')}
           </Button>
         </div>
-        <p className="muted">
-          {type === 'weekly'
-            ? displayWeekRange(range.startKey, range.endKey, t.lang)
-            : displayDate(date, 'EEEE, MMMM d, yyyy', t.lang)}{' '}
-          · {t('JST')}
-        </p>
-      </div>
+      </header>
+      {type === 'daily' && (
+        <div className="week-strip" role="group" aria-label={t('Days in this week')}>
+          {Array.from({ length: 7 }, (_, i) => shiftDate(period('weekly', date).startKey, i)).map(
+            (day) => (
+              <button
+                type="button"
+                key={day}
+                aria-label={displayDate(day, 'EEEE, MMMM d, yyyy', t.lang)}
+                aria-current={day === date ? 'date' : undefined}
+                data-today={day === today}
+                onClick={() => choose(day)}
+              >
+                {displayDate(day, 'EEE', t.lang)}
+                <strong>{Number(day.slice(8))}</strong>
+              </button>
+            ),
+          )}
+        </div>
+      )}
       <ReviewSession key={`${type}-${range.id}`} type={type} date={date} onDirty={setDirty} />
     </>
   );

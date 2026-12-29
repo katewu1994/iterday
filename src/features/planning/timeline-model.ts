@@ -145,7 +145,7 @@ export function summaryRange(
   return { span, dates, label };
 }
 export const storyHeight = 46;
-export const taskHeight = 82;
+export const taskHeight = 66;
 export type ChartRow = (
   { type: 'task'; task: Task } | { type: 'story'; story: Story; tasks: Task[] }
 ) & { y: number };

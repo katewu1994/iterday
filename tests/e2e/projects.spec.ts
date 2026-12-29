@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { rowTool } from './navigation';
 test('creates and edits multilingual hierarchy, archives and explicitly restores a Story', async ({
   page,
   context,
@@ -26,14 +27,14 @@ test('creates and edits multilingual hierarchy, archives and explicitly restores
   await page.getByLabel('Due date (optional)').fill('2026-12-31');
   await page.getByRole('button', { name: 'Create Task', exact: true }).click();
   await expect(project.getByRole('button', { name: task, exact: true })).toBeVisible();
-  await project.getByRole('button', { name: `Edit ${task}`, exact: true }).click();
+  await (await rowTool(project, task, `Edit ${task}`)).click();
   await page.getByLabel('Description (optional)').fill('一歩ずつ · one small step');
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await project.getByRole('button', { name: `Archive ${story}`, exact: true }).click();
+  await (await rowTool(project, story, `Archive ${story}`)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(project.getByRole('heading', { name: story, exact: true })).toHaveCount(0);
   await page.getByLabel('Show archived').check();
-  await project.getByRole('button', { name: `Restore ${story}`, exact: true }).click();
+  await (await rowTool(project, story, `Restore ${story}`)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Choose a status');
   await page.getByLabel('Restore to').selectOption('paused');
@@ -42,7 +43,7 @@ test('creates and edits multilingual hierarchy, archives and explicitly restores
   await page.reload();
   await expect(project.getByRole('button', { name: task, exact: true })).toBeVisible();
   await expect(project.getByRole('combobox', { name: `Status of ${story}` })).toHaveValue('paused');
-  await project.getByRole('button', { name: `Edit ${task}`, exact: true }).click();
+  await (await rowTool(project, task, `Edit ${task}`)).click();
   await page.getByLabel('Title', { exact: true }).fill(`${task} saved`);
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();

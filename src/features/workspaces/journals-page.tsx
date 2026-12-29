@@ -6,6 +6,7 @@ import { useWorkspace } from '@/data/workspace-context';
 import { journalQuery } from '@/data/access';
 import { usePagedQueries } from '@/data/use-query-data';
 import { Button } from '@/components/ui/button';
+import { Hint } from '@/components/hint';
 import { EmptyState, Loading, ErrorMessage } from '@/components/feedback';
 import type { TeamJournal } from '@/domain/workspaces';
 import type { Review } from '@/domain/types';
@@ -31,10 +32,10 @@ function Entries({ journal }: { journal: Journal }) {
   if (!page.ready) return <Loading label={t('Loading saved reviews…')} />;
   return (
     <section className="panel journal-entries">
-      <h2>{journal.teamName}</h2>
-      <p className="panel-subtitle">
-        {t('Read only · Numbers reflect the last save in each period.')}
-      </p>
+      <div className="heading-hint">
+        <h2>{journal.teamName}</h2>
+        <Hint>{t('Read only · Numbers reflect the last save in each period.')}</Hint>
+      </div>
       {!page.items.length && <p>{t('No saved reflections.')}</p>}
       {page.items.map((r) => (
         <details key={r.id}>
@@ -97,12 +98,7 @@ function Journals() {
   return (
     <div className="management">
       <header className="page-header">
-        <div>
-          <h1>{t('Team history')}</h1>
-          <p className="muted">
-            {t('Your private reviews and saved statistics, including teams you’ve left.')}
-          </p>
-        </div>
+        <h1>{t('Team history')}</h1>
       </header>
       {selected ? (
         <>

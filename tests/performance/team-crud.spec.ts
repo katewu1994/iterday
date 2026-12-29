@@ -128,12 +128,12 @@ test('team CRUD, switching and Gantt over 8 Epics, 64 Stories and 1,024 Tasks', 
       await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Overview');
       mark('overview');
       await page.waitForFunction(() =>
-        document.querySelector('.kpi-grid')?.textContent?.includes('0 Done / 1024 visible tasks'),
+        document.querySelector('.kpi[title="0 Done / 1024 visible tasks"]'),
       );
       mark('totals');
       await expect(button('Workspaces · Benchmark team')).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-      await expect(page.getByText('0 Done / 1024 visible tasks')).toBeVisible();
+      await expect(page.getByTitle('0 Done / 1024 visible tasks')).toBeVisible();
     });
     await expect(page.locator('.activity-chart')).toBeVisible();
     await expect(page.getByText('0/128 tasks · 0%').first()).toBeVisible();

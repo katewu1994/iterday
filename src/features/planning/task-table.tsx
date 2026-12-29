@@ -53,6 +53,11 @@ export function TaskTable({
         <tbody>
           {tasks.map((task) => {
             const version = original.get(task.id);
+            const recorded = [
+              [t('Due ·'), task.dueDate],
+              [t('Started ·'), task.firstStartedAt && todayKey(task.firstStartedAt.toDate())],
+              [t('Finished ·'), actualFinish(task)],
+            ].filter(([, date]) => date);
             return (
               <tr key={task.id}>
                 <th scope="row">
@@ -101,16 +106,12 @@ export function TaskTable({
                   {incoming.get(task.id)?.join(', ') || t('None')}
                 </td>
                 <td data-heading={t('Deadline / Actual')}>
-                  <p>
-                    {t('Due ·')} {task.dueDate ?? '—'}
-                  </p>
-                  <p>
-                    {t('Started ·')}{' '}
-                    {task.firstStartedAt ? todayKey(task.firstStartedAt.toDate()) : '—'}
-                  </p>
-                  <p>
-                    {t('Finished ·')} {actualFinish(task) ?? '—'}
-                  </p>
+                  {recorded.map(([label, date]) => (
+                    <p key={label}>
+                      {label} {date}
+                    </p>
+                  ))}
+                  {!recorded.length && '—'}
                 </td>
               </tr>
             );

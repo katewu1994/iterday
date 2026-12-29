@@ -545,12 +545,14 @@ export function Timeline({
               const resizable = editable && !busy && task.status !== 'done';
               const title = planLabel(plan, t);
               const predecessors = incoming.get(task.id);
-              const mode =
-                (plan.scheduleMode === 'manual' ? t('Manual') : t('Auto')) +
-                (predecessors
-                  ? ' · ' +
-                    t('After {names}', { names: predecessors.join(t.lang === 'ja' ? '、' : ', ') })
-                  : '');
+              // Automatic scheduling is the default, so only the exception is named.
+              const mode = [
+                plan.scheduleMode === 'manual' && t('Manual'),
+                predecessors &&
+                  t('After {names}', { names: predecessors.join(t.lang === 'ja' ? '、' : ', ') }),
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <div
                   key={task.id}
@@ -565,7 +567,7 @@ export function Timeline({
                       type="button"
                       aria-label={t('Schedule {name}', { name: task.title })}
                       onClick={() => open(task)}
-                      title={task.title + ' · ' + title + ' · ' + mode}
+                      title={[task.title, title, mode].filter(Boolean).join(' · ')}
                     >
                       <span className="timeline-title">
                         <i className="task-state-dot" aria-hidden="true" />
@@ -579,10 +581,6 @@ export function Timeline({
                         )}
                       </span>
                       <span className="timeline-caption">
-                        <span>{t.label(statusLabels[task.status])}</span>
-                        <Assignee uid={task.assigneeUid} />
-                      </span>
-                      <span className="timeline-caption">
                         {plan.plannedStartDate && plan.plannedFinishDate
                           ? monthDay(plan.plannedStartDate, t) +
                             ' – ' +
@@ -591,7 +589,11 @@ export function Timeline({
                         {plan.durationWorkdays &&
                           ' · ' + t('{days}d', { days: plan.durationWorkdays })}
                       </span>
-                      <span className="timeline-caption timeline-mode">{mode}</span>
+                      <span className="timeline-caption">
+                        <span>{t.label(statusLabels[task.status])}</span>
+                        <Assignee uid={task.assigneeUid} />
+                        {mode && <span className="timeline-mode">{mode}</span>}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -721,7 +723,9 @@ export function Timeline({
           <i className="key-weekend" /> {t('Weekend')}
         </span>
         <span>{t('JST · Mon–Fri')}</span>
-        <span>{t('Epic and Story totals include all active tasks.')}</span>
+        {tasks.length < scope.length && (
+          <span>{t('Epic and Story totals include all active tasks.')}</span>
+        )}
       </div>
       {edge && (
         <DependencyInspector

@@ -39,7 +39,6 @@ function Library() {
   return (
     <section className="panel">
       <h2>{t('Saved versions')}</h2>
-      <p className="panel-subtitle">{t('Includes versions of archived and deleted Epics.')}</p>
       {page.ready && !page.error && !page.items.length && (
         <EmptyState title={t('No baseline yet')}>
           {repo.planningMode === 'full'
@@ -134,75 +133,70 @@ function Compare({ epic, id }: { epic?: Epic; id: string }) {
             )}
           </p>
         )}
-        <div className="form-grid">
-          <label className="field">
-            {t('Baseline')}
-            <select
-              className="field-input"
-              value={left.id}
-              onChange={(e) =>
-                setParams({
-                  base: e.target.value,
-                  against: e.target.value === against ? (epic ? 'current' : 'saved') : against,
-                })
-              }
-            >
-              {all.map((v) => (
-                <option value={v.id} key={v.id}>
-                  {versionLabel(v, t)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {comparisons ? (
+        <div className="version-pair">
+          <div>
             <label className="field">
-              {t('Compare with')}
+              {t('Baseline')}
               <select
                 className="field-input"
-                value={live ? 'current' : (right?.id ?? 'saved')}
-                onChange={(e) => setParams({ base: left.id, against: e.target.value })}
+                value={left.id}
+                onChange={(e) =>
+                  setParams({
+                    base: e.target.value,
+                    against: e.target.value === against ? (epic ? 'current' : 'saved') : against,
+                  })
+                }
               >
-                {epic && <option value="current">{t('Current')}</option>}
-                <option value="saved">{t('Saved plan only')}</option>
-                {all
-                  .filter((v) => v.id !== left.id)
-                  .map((v) => (
-                    <option value={v.id} key={v.id}>
-                      {versionLabel(v, t)}
-                    </option>
-                  ))}
+                {all.map((v) => (
+                  <option value={v.id} key={v.id}>
+                    {versionLabel(v, t)}
+                  </option>
+                ))}
               </select>
             </label>
+            <VersionInfo version={left} historical={!epic} />
+          </div>
+          {comparisons ? (
+            <div>
+              <label className="field">
+                {t('Compare with')}
+                <select
+                  className="field-input"
+                  value={live ? 'current' : (right?.id ?? 'saved')}
+                  onChange={(e) => setParams({ base: left.id, against: e.target.value })}
+                >
+                  {epic && <option value="current">{t('Current')}</option>}
+                  <option value="saved">{t('Saved plan only')}</option>
+                  {all
+                    .filter((v) => v.id !== left.id)
+                    .map((v) => (
+                      <option value={v.id} key={v.id}>
+                        {versionLabel(v, t)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {right ? (
+                <VersionInfo version={right} historical={!epic} />
+              ) : (
+                live && (
+                  <Link
+                    className="text-link"
+                    to={
+                      repo.base +
+                      '/gantt/' +
+                      encodeURIComponent(id) +
+                      '?base=' +
+                      encodeURIComponent(left.id)
+                    }
+                  >
+                    {t('Show on Gantt')}
+                  </Link>
+                )
+              )}
+            </div>
           ) : (
             <p className="muted">{t('Read only · Comparisons are currently paused.')}</p>
-          )}
-        </div>
-        <div className="version-pair">
-          <VersionInfo label={t('Baseline')} version={left} />
-          {right ? (
-            <VersionInfo label={t('Comparison')} version={right} />
-          ) : (
-            live && (
-              <div className="version-meta">
-                <small>{t('Comparison')}</small>
-                <h3>{t('Current plan and actuals')}</h3>
-                <p>
-                  {epic!.title} {t('· Live')}
-                </p>
-                <Link
-                  className="text-link"
-                  to={
-                    repo.base +
-                    '/gantt/' +
-                    encodeURIComponent(id) +
-                    '?base=' +
-                    encodeURIComponent(left.id)
-                  }
-                >
-                  {t('Show on Gantt')}
-                </Link>
-              </div>
-            )
           )}
         </div>
       </section>
@@ -243,11 +237,9 @@ export default function BaselinesPage() {
       <header className="page-header">
         <div>
           <h1>{t('Baselines')}</h1>
-          <p className="muted">
-            {repo.planningMode === 'full'
-              ? t('Compare saved plans, scope and delivery dates.')
-              : t('Saved versions are available in read-only mode.')}
-          </p>
+          {repo.planningMode !== 'full' && (
+            <p className="muted">{t('Saved versions are available in read-only mode.')}</p>
+          )}
         </div>
         <div className="row flex-wrap">
           {epic && (
@@ -287,11 +279,6 @@ export default function BaselinesPage() {
             ))}
           </select>
         </label>
-        {epicId && (
-          <Link className="text-link" to={repo.base + '/baselines'}>
-            {t('All versions')}
-          </Link>
-        )}
       </div>
       {!valid ? (
         <ErrorMessage>{t('Invalid Epic link.')}</ErrorMessage>

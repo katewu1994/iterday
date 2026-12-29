@@ -5,6 +5,7 @@ import { createTeam } from '../../src/data/access';
 import { Repository } from '../../src/data/repository';
 import { saveReview } from '../../src/data/reviews';
 import { range, march } from '../integration/planning-fixture';
+import { follow } from './navigation';
 
 test('preserves every original field across old bookmarks and two teams with identical IDs', async ({
   page,
@@ -65,12 +66,12 @@ test('preserves every original field across old bookmarks and two teams with ide
         .getByRole('link', { name: new RegExp(team) })
         .click();
       await expect(page.getByRole('button', { name: 'Workspaces · ' + team })).toBeVisible();
-      await page.getByRole('link', { name: 'Gantt', exact: true }).click();
+      await follow(page, 'Gantt');
       await expect(
         page.getByRole('button', { name: 'Schedule ' + team + ' release', exact: true }),
       ).toBeVisible();
       await expect(page.locator('.plan-bar')).toHaveCount(1);
-      await page.getByRole('link', { name: 'Daily review', exact: true }).click();
+      await follow(page, 'Daily review');
       await page.getByLabel('Review date').fill(march(8));
       await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(team + ' notes');
       await expect(page.getByLabel('Wins', { exact: true })).toHaveCount(0);
@@ -82,13 +83,13 @@ test('preserves every original field across old bookmarks and two teams with ide
       .getByRole('link', { name: /Personal/ })
       .click();
     await expect(page.getByRole('button', { name: 'Workspaces · Personal' })).toBeVisible();
-    await page.getByRole('link', { name: 'Gantt', exact: true }).click();
+    await follow(page, 'Gantt');
     await expect(
       page.getByRole('button', { name: 'Schedule original', exact: true }),
     ).toBeVisible();
     await expect(page.locator('.plan-bar')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '3 unscheduled', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Baselines', exact: true }).click();
+    await follow(page, 'Baselines');
     await expect(page.getByText('No baseline yet', { exact: true })).toBeVisible();
     // Open each old bookmark independently. Keep all listeners alive and
     // recheck the earlier tabs after the new one restores the same identity.

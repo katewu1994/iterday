@@ -7,6 +7,7 @@ import { accessRef, changeAccount, createTeam, changeTeam, teamRef } from '../..
 import { Repository } from '../../src/data/repository';
 import type { Team, AccountAccess } from '../../src/domain/workspaces';
 import type { Story, Task } from '../../src/domain/types';
+import { follow } from './navigation';
 
 async function setup() {
   await resetData();
@@ -53,7 +54,7 @@ test('keeps drafts on cancelled navigation and conceals prior work across tabs, 
   const other = await context.newPage();
   try {
     await login(page, '/board');
-    await page.getByRole('link', { name: 'Daily review', exact: true }).click();
+    await follow(page, 'Daily review');
     const draft = 'Only the original user sees this';
     await notes(page).fill(draft);
     await expect(page.getByText('Unsaved changes')).toBeVisible();
@@ -165,7 +166,7 @@ test('a manager and a member resolve a concurrent plan edit, deliver work and in
       [page, 'Lead text'],
       [member, 'Member text'],
     ] as const) {
-      await p.getByRole('link', { name: 'Weekly review', exact: true }).click();
+      await follow(p, 'Weekly review');
       await p.getByLabel('Baseline Epic').selectOption('launch');
       await expect(p.getByRole('heading', { name: 'Weekly progress · Approved' })).toBeVisible();
       await expect(p.locator('.progress-grid dd').nth(1)).toHaveText('1');
@@ -177,7 +178,7 @@ test('a manager and a member resolve a concurrent plan edit, deliver work and in
     await expect(wins(page)).toHaveValue('Lead text');
     await changeTeam(repo, await team(), { type: 'archive', archived: true });
     await expect(wins(member)).toHaveAttribute('readonly', '');
-    await member.getByRole('link', { name: 'Gantt', exact: true }).click();
+    await follow(member, 'Gantt');
     await expect(button(member, 'Schedule Design')).toBeVisible();
     await expect(button(member, 'Reschedule')).toHaveCount(0);
     await expect(button(member, 'New Task')).toHaveCount(0);
@@ -322,7 +323,7 @@ test('excludes hidden ancestors on later workspace-wide pages, assignee filters 
     await expect(button(page, 'Task 29')).toBeVisible();
     await expect(page.getByText('Hidden assignment')).toHaveCount(0);
     await page.getByRole('link', { name: 'Overview', exact: true }).click();
-    await expect(page.getByText('0 Done / 31 visible tasks')).toBeVisible();
+    await expect(page.getByTitle('0 Done / 31 visible tasks')).toBeVisible();
     await expect(page.getByText('Visible follow up', { exact: true })).toBeVisible();
     await expect(page.getByText('Hidden assignment')).toHaveCount(0);
   } finally {

@@ -10,19 +10,13 @@ import { childQueries, epicQueries } from '@/data/queries';
 import { usePagedQueries } from '@/data/use-query-data';
 import { QueryFeedback } from '@/components/query-feedback';
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Layers3,
-  Circle,
-  Trash2,
-} from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { DueBadge } from '@/components/due-badge';
+import { TaskStatusSelect } from '@/components/task-status-select';
+import { useToast } from '@/components/toast';
+import { useToday } from '@/lib/use-today';
 import { TaskStatusTimes } from '@/components/task-status-times';
 import { EmptyState, ErrorMessage } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
@@ -39,6 +33,7 @@ import {
 import { errorMessage } from '@/domain/validation';
 import { EntityEditor, type EditorTarget } from './entity-editor';
 import { ArchiveDialog, type ArchiveTarget } from './archive-dialog';
+import { RowActions } from './row-actions';
 import { DeleteDialog } from './delete-dialog';
 import type { DeletionTarget } from '@/data/entity-deletion';
 
@@ -113,6 +108,8 @@ export default function ProjectsPage() {
   const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const toast = useToast();
+  const today = useToday();
   function toggle(id: string, value: boolean) {
     setCollapsed((previous) => new Map(previous).set(id, value));
   }
@@ -132,7 +129,7 @@ export default function ProjectsPage() {
     const archived = 'archivedAt' in entity ? !!entity.archivedAt : entity.status === 'archived';
     const ancestorHidden = hidden && hidden !== `${kind[0].toUpperCase() + kind.slice(1)} archived`;
     return (
-      <div className="item-actions">
+      <RowActions name={entity.title}>
         {!hidden && (
           <Button
             variant="ghost"
@@ -141,6 +138,7 @@ export default function ProjectsPage() {
             onClick={() => setEditor({ kind, entity })}
           >
             <Pencil />
+            <span>{t('Edit')}</span>
           </Button>
         )}
         {(kind !== 'epic' || permissions.manage) && (
@@ -153,6 +151,7 @@ export default function ProjectsPage() {
             onClick={() => setArchive({ kind, entity, restore: archived })}
           >
             {archived ? <RotateCcw /> : <Archive />}
+            <span>{t(archived ? 'Restore' : 'Archive')}</span>
           </Button>
         )}
         {permissions.delete && repo.planningMode !== 'read-only' && (
@@ -165,9 +164,10 @@ export default function ProjectsPage() {
             onClick={() => setDeletion({ kind, entity })}
           >
             <Trash2 />
+            <span>{t('Delete')}</span>
           </Button>
         )}
-      </div>
+      </RowActions>
     );
   }
   const remote = showArchived && !epicId;
@@ -194,21 +194,6 @@ export default function ProjectsPage() {
           </Button>
         )}
       </header>
-      <div className="section-toolbar">
-        <span className="muted">
-          {t('{count} active Epics', {
-            count: data.epics.filter((e) => e.status === 'active').length,
-          })}
-        </span>
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-          />
-          {t('Show archived')}
-        </label>
-      </div>
       <div className="filter-row project-filters">
         <select
           className="filter-select"
@@ -270,8 +255,17 @@ export default function ProjectsPage() {
             {t('Clear filters')}
           </Button>
         )}
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          {t('Show archived')}
+        </label>
       </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
+      {toast.element}
       {(!remote || (epicPage.ready && !epicPage.error)) && !epics.length ? (
         <div className="panel">
           <EmptyState
@@ -319,46 +313,48 @@ export default function ProjectsPage() {
                   >
                     {isCollapsed ? <ChevronRight /> : <ChevronDown />}
                   </Button>
-                  <div className="project-icon">
-                    <Layers3 size={21} />
-                  </div>
+                  <span
+                    className="epic-swatch"
+                    data-color={epic.tagColor ?? 'neutral'}
+                    aria-hidden="true"
+                  />
                   <div className="item-heading">
                     <h2>{epic.title}</h2>
                     {epic.description && <p className="muted description">{epic.description}</p>}
                   </div>
-                  <span className="badge">{hidden ? t('Archived') : t('Active')}</span>
+                  {hidden && <span className="badge">{t('Archived')}</span>}
                   {actions('epic', epic, hidden ? 'Epic archived' : null)}
-                </div>
-                <div className="project-planning">
-                  {!hidden && (
-                    <Link
-                      aria-label={t('Gantt · {name}', { name: epic.title })}
-                      className="text-link"
-                      to={repo.base + '/gantt/' + encodeURIComponent(epic.id)}
-                    >
-                      {t('Gantt')}
-                    </Link>
-                  )}
-                  <Link
-                    aria-label={t(
-                      repo.planningMode === 'full' ? 'Compare · {name}' : 'Saved plans · {name}',
-                      { name: epic.title },
+                  <div className="project-planning">
+                    {!hidden && (
+                      <Link
+                        aria-label={t('Gantt · {name}', { name: epic.title })}
+                        className="text-link"
+                        to={repo.base + '/gantt/' + encodeURIComponent(epic.id)}
+                      >
+                        {t('Gantt')}
+                      </Link>
                     )}
-                    className="text-link"
-                    to={repo.base + '/baselines/' + encodeURIComponent(epic.id)}
-                  >
-                    {repo.planningMode === 'full' ? t('Compare') : t('Saved plans')}
-                  </Link>
-                  {!hidden && permissions.manage && repo.planningMode === 'full' && (
-                    <button
+                    <Link
+                      aria-label={t(
+                        repo.planningMode === 'full' ? 'Compare · {name}' : 'Saved plans · {name}',
+                        { name: epic.title },
+                      )}
                       className="text-link"
-                      type="button"
-                      aria-label={t('Save baseline · {name}', { name: epic.title })}
-                      onClick={() => setSaveVersion(epic)}
+                      to={repo.base + '/baselines/' + encodeURIComponent(epic.id)}
                     >
-                      {t('Save baseline')}
-                    </button>
-                  )}
+                      {repo.planningMode === 'full' ? t('Compare') : t('Saved plans')}
+                    </Link>
+                    {!hidden && permissions.manage && repo.planningMode === 'full' && (
+                      <button
+                        className="text-link"
+                        type="button"
+                        aria-label={t('Save baseline · {name}', { name: epic.title })}
+                        onClick={() => setSaveVersion(epic)}
+                      >
+                        {t('Save baseline')}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {!isCollapsed && (
                   <div className="stories">
@@ -402,6 +398,7 @@ export default function ProjectsPage() {
                                       <p className="muted description">{story.description}</p>
                                     )}
                                   </div>
+                                  {actions('story', story, reason)}
                                   {reason ? (
                                     <span className="badge">{t.label(reason)}</span>
                                   ) : (
@@ -421,7 +418,6 @@ export default function ProjectsPage() {
                                       ))}
                                     </select>
                                   )}
-                                  {actions('story', story, reason)}
                                 </div>
                                 {!folded && (
                                   <div className="task-list">
@@ -441,13 +437,28 @@ export default function ProjectsPage() {
                                               tasks: [],
                                             });
                                             return (
-                                              <div className="project-task" key={task.id}>
-                                                <Circle
-                                                  size={14}
-                                                  className={
-                                                    task.status === 'done' ? 'done-icon' : 'muted'
-                                                  }
-                                                />
+                                              <div
+                                                className="project-task"
+                                                data-status={task.status}
+                                                key={task.id}
+                                              >
+                                                {taskReason ? (
+                                                  <span className="badge">
+                                                    {t.label(taskReason)}
+                                                  </span>
+                                                ) : (
+                                                  <TaskStatusSelect
+                                                    task={task}
+                                                    onError={setError}
+                                                    onMoved={(status) =>
+                                                      toast.show(
+                                                        t('Moved to {status}.', {
+                                                          status: t.label(statusLabels[status]),
+                                                        }),
+                                                      )
+                                                    }
+                                                  />
+                                                )}
                                                 <button
                                                   className="task-title-button"
                                                   onClick={() =>
@@ -459,12 +470,8 @@ export default function ProjectsPage() {
                                                   {task.title}
                                                 </button>
                                                 <Assignee uid={task.assigneeUid} />
-                                                <span
-                                                  className={`badge ${task.status === 'done' ? 'success' : ''}`}
-                                                >
-                                                  {t.label(taskReason ?? statusLabels[task.status])}
-                                                </span>
                                                 {actions('task', task, taskReason)}
+                                                <DueBadge task={task} today={today} />
                                               </div>
                                             );
                                           })}
@@ -482,6 +489,7 @@ export default function ProjectsPage() {
                                       <Button
                                         variant="ghost"
                                         size="sm"
+                                        className="add-row"
                                         onClick={() =>
                                           setEditor({ kind: 'task', parentId: story.id })
                                         }
@@ -505,6 +513,7 @@ export default function ProjectsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="add-row"
                         onClick={() => setEditor({ kind: 'story', parentId: epic.id })}
                       >
                         <Plus />

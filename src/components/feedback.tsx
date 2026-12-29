@@ -31,7 +31,7 @@ export function EmptyState({
   return (
     <div className="empty-state">
       <div className="empty-icon">
-        <Sprout size={25} />
+        <Sprout size={28} />
       </div>
       <h2>{title}</h2>
       <p className="muted">{children}</p>

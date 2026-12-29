@@ -14,6 +14,7 @@ import {
 import { useWorkspace } from '@/data/workspace-context';
 import { useComparison, useEpicGraph, useVersion, useVersions } from '@/data/use-planning';
 import type { Epic } from '@/domain/types';
+import { Hint } from '@/components/hint';
 import { Loading, ErrorMessage } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
 import './planning.css';
@@ -35,7 +36,7 @@ export function Delta({ days }: { days: number | null }) {
       —
     </span>
   ) : (
-    <span className={'variance ' + (days > 0 ? 'late' : days < 0 ? 'early' : '')}>
+    <span className={'variance ' + (days > 0 ? 'late' : days < 0 ? 'early' : 'muted')}>
       {t('{days}d', { days: signed(days) })}
     </span>
   );
@@ -51,21 +52,17 @@ export function RetryMessage({ message, retry }: { message: string; retry: () =>
     </div>
   );
 }
-export function VersionInfo({ version, label }: { version: Baseline; label: string }) {
+export function VersionInfo({ version, historical }: { version: Baseline; historical: boolean }) {
   const t = useT();
   return (
     <div className="version-meta">
-      <small>{label}</small>
-      <h3>{version.name}</h3>
       <p>
-        {version.epicTitle} ·{' '}
+        {historical && version.epicTitle + ' · '}
         {t('{count} tasks · {unscheduled} unscheduled', {
           count: version.taskCount,
           unscheduled: version.unscheduledCount,
-        })}
-      </p>
-      <p>
-        {t('Saved by')} {version.createdBy} · {savedTime(version, t)}
+        })}{' '}
+        · {t('Saved by')} {version.createdBy}
       </p>
       {version.reason && <p>{version.reason}</p>}
     </div>
@@ -74,6 +71,8 @@ export function VersionInfo({ version, label }: { version: Baseline; label: stri
 export function ScopeSummary({ result }: { result: Comparison }) {
   const t = useT();
   const { scope, original, current, live } = result;
+  const changed = scope.added + scope.moved + scope.archived + scope.deleted + scope.removed;
+  const unscheduled = result.rows.filter((r) => r.before && !r.before.plannedFinishDate).length;
   return (
     <div className="scope-metrics">
       <div>
@@ -81,7 +80,7 @@ export function ScopeSummary({ result }: { result: Comparison }) {
         <strong>
           {original} → {current} <small>({signed(current - original)})</small>
         </strong>
-        <p>
+        <p hidden={!changed}>
           {live
             ? t('{count} added · {moved} moved · {archived} archived · {deleted} deleted', {
                 count: scope.added,
@@ -101,13 +100,13 @@ export function ScopeSummary({ result }: { result: Comparison }) {
           {result.originalFinish ?? '—'} → {result.currentFinish ?? '—'}{' '}
           <Delta days={result.targetDelta} />
         </strong>
-        <p>
+        <p hidden={!unscheduled && !result.unscheduled}>
           {t(
             live
               ? '{original} originally unscheduled · {compared} now'
               : '{original} originally unscheduled · {compared} in comparison',
             {
-              original: result.rows.filter((r) => r.before && !r.before.plannedFinishDate).length,
+              original: unscheduled,
               compared: result.unscheduled,
             },
           )}
@@ -145,16 +144,16 @@ function Dates({
   workdays?: number | null;
 }) {
   const t = useT();
-  if (absent) return <span className="muted">{empty}</span>;
+  if (absent || (!start && !end)) return <span className="muted">{empty}</span>;
   return (
     <div className="comparison-dates">
       <div>
         <small>{t('Start')}</small> {start ?? '—'}{' '}
-        {startDelta !== undefined && <Delta days={startDelta} />}
+        {start && startDelta !== undefined && <Delta days={startDelta} />}
       </div>
       <div>
         <small>{t('Finish')}</small> {end ?? '—'}{' '}
-        {endDelta !== undefined && <Delta days={endDelta} />}
+        {end && endDelta !== undefined && <Delta days={endDelta} />}
       </div>
       {workdays != null && (
         <small className="muted">
@@ -215,7 +214,16 @@ export function ComparisonTable({
   return (
     <section className="comparison">
       <div className="section-toolbar">
-        <h2>{t('Task variance')}</h2>
+        <div className="heading-hint">
+          <h2>{t('Task variance')}</h2>
+          <Hint>
+            {t(
+              'Calendar days against {name} · + later, − earlier. A dash means a required date is missing.',
+              { name: base },
+            )}{' '}
+            {result.live ? t('Actual dates use JST.') : ''}
+          </Hint>
+        </div>
         <label className="checkbox-label">
           <input
             type="checkbox"
@@ -225,13 +233,6 @@ export function ComparisonTable({
           {t('Changes only')}
         </label>
       </div>
-      <p className="panel-subtitle">
-        {t(
-          'Calendar days against {name} · + later, − earlier. A dash means a required date is missing.',
-          { name: base },
-        )}{' '}
-        {result.live ? t('Actual dates use JST.') : ''}
-      </p>
       {!rows.length ? (
         <p className="muted">{t('No differences in task plans, names or scope.')}</p>
       ) : (
@@ -357,10 +358,18 @@ export function ProgressNumbers({
   const saved = todayKey(header.createdAt.toDate());
   return (
     <div className="progress-snapshot">
-      <h3>
-        {from ? t('Weekly progress') : t('Progress through {date}', { date: through })} ·{' '}
-        {header.name}
-      </h3>
+      <div className="heading-hint">
+        <h3>
+          {from ? t('Weekly progress') : t('Progress through {date}', { date: through })} ·{' '}
+          {header.name}
+        </h3>
+        <Hint>
+          {t(
+            'Based on {count} original tasks with a finish date. Actuals count completed work still in this Epic, including archived tasks. Reopening or moving a task changes these totals.',
+            { count: progress.total },
+          )}
+        </Hint>
+      </div>
       {from && saved >= from && (
         <p className="period-note">
           {saved > through
@@ -382,12 +391,6 @@ export function ProgressNumbers({
           <dd>{signed(progress.difference)}</dd>
         </div>
       </dl>
-      <p className="muted text-xs">
-        {t(
-          'Based on {count} original tasks with a finish date. Actuals count completed work still in this Epic, including archived tasks. Reopening or moving a task changes these totals.',
-          { count: progress.total },
-        )}
-      </p>
       {progress.outstanding.length > 0 && (
         <details>
           <summary>

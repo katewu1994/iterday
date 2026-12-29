@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { client, resetData } from '../integration/helpers';
 import { project, march } from '../integration/planning-fixture';
 import type { Task } from '../../src/domain/types';
+import { follow } from './navigation';
 
 const saveVersion = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Save baseline', exact: true }).click();
@@ -188,7 +189,7 @@ test('schedule dependencies, propagate delays, cancel or undo changes and compar
     await expect(page.getByRole('columnheader', { name: 'Actual', exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Task variance' })).toContainText('+2d');
     await photo('versions');
-    await page.getByRole('link', { name: 'Weekly review', exact: true }).click();
+    await follow(page, 'Weekly review');
     await page.getByLabel('Week containing').fill(march(2));
     await page.getByLabel('Baseline Epic').selectOption('launch');
     await expect(page.getByRole('heading', { name: 'Weekly progress · V1' })).toBeVisible();

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Hint } from '@/components/hint';
 import { ErrorMessage, Loading } from '@/components/feedback';
 import { useWorkspace } from '@/data/workspace-context';
 import { useSpace } from '@/data/space-context';
@@ -304,12 +305,14 @@ export default function MembersPage() {
         </section>
       )}
       <section className="panel">
-        <h2>{t('Team access')}</h2>
-        <p className="panel-subtitle">
-          {t(
-            'Members can manage tasks and schedules. Admins can also manage members and save baselines.',
-          )}
-        </p>
+        <div className="heading-hint">
+          <h2>{t('Team access')}</h2>
+          <Hint>
+            {t(
+              'Members can manage tasks and schedules. Admins can also manage members and save baselines.',
+            )}
+          </Hint>
+        </div>
         <ul className="management-list">
           {roster.map((member) => {
             const level = teamRole(team, member);
@@ -397,12 +400,14 @@ export default function MembersPage() {
         </ul>
       </section>
       <section className="panel">
-        <h2>{t('Team settings')}</h2>
-        <p className="panel-subtitle">
-          {owner
-            ? t('Transfer ownership before leaving the team.')
-            : t('Leaving preserves your private reviews in Personal.')}
-        </p>
+        <div className="heading-hint">
+          <h2>{t('Team settings')}</h2>
+          <Hint>
+            {owner
+              ? t('Transfer ownership before leaving the team.')
+              : t('Leaving preserves your private reviews in Personal.')}
+          </Hint>
+        </div>
         <div className="row flex-wrap">
           {permissions.manage && (
             <Button
