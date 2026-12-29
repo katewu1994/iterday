@@ -32,3 +32,12 @@ describe('JST calendar and ISO week-year', () => {
     expect(displayDate('2028-02-29', 'MM-dd')).toBe('02-29');
   });
 });
+
+it('binds review boundaries to Tokyo even on devices with a different daylight saving calendar', () => {
+  const range = period('weekly', '2027-03-14');
+  expect(range.start.toISOString()).toBe('2027-03-07T15:00:00.000Z');
+  expect(range.end.toISOString()).toBe('2027-03-14T15:00:00.000Z');
+  expect(period('daily', '2011-12-30').id).toBe('daily_2011-12-30');
+  expect(period('daily', '2011-12-30').start.toISOString()).toBe('2011-12-29T15:00:00.000Z');
+  expect(shiftDate('2011-12-29', 1)).toBe('2011-12-30');
+});

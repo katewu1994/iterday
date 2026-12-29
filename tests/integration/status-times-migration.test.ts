@@ -35,7 +35,11 @@ it('resumes an interrupted upgrade, migrates archived ancestry and rejects fabri
   let modern: Awaited<ReturnType<typeof initializeTestEnvironment>> | undefined;
   try {
     await old.clearFirestore();
-    const db = old.authenticatedContext('demo-owner').firestore() as unknown as Firestore;
+    const db = old
+      .authenticatedContext('demo-owner', {
+        firebase: { sign_in_provider: 'google.com', identities: {} },
+      })
+      .firestore() as unknown as Firestore;
     const repo = new Repository(db, 'demo-owner');
     const epic = await repo.createEpic({ title: 'Archived project' }, 1024);
     const story = await repo.createStory({

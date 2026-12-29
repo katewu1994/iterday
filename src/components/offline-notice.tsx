@@ -1,7 +1,6 @@
+import { useT } from '@/i18n/language';
 import { useSyncExternalStore } from 'react';
-import Alert from '@mui/material/Alert';
-import { faPlugCircleXmark } from '@fortawesome/free-solid-svg-icons';
-import { Icon } from './icon';
+import { WifiOff } from 'lucide-react';
 function subscribe(change: () => void) {
   window.addEventListener('online', change);
   window.addEventListener('offline', change);
@@ -11,19 +10,16 @@ function subscribe(change: () => void) {
   };
 }
 export function OfflineNotice() {
+  const t = useT();
   const online = useSyncExternalStore(
     subscribe,
     () => navigator.onLine,
     () => true,
   );
   return online ? null : (
-    <Alert
-      className="offline-notice"
-      severity="info"
-      role="status"
-      icon={<Icon icon={faPlugCircleXmark} />}
-    >
-      Offline. You’re viewing the last received data. Reconnect to save changes.
-    </Alert>
+    <div className="offline-notice" role="status">
+      <WifiOff size={16} />
+      {t('Offline. You’re viewing the last received data. Reconnect to save changes.')}
+    </div>
   );
 }

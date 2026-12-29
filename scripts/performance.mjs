@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve, join } from 'node:path';
 
 // Snapshot source only. Never copy personal environment values or emulator data.
+const teamOnly = process.argv.includes('--team');
 const source = process.cwd();
 const target = await mkdtemp(join(tmpdir(), 'iterday-performance-'));
 const files = execFileSync('git', ['ls-files', '-c', '-o', '--exclude-standard', '-z'], {
@@ -39,7 +40,11 @@ try {
     const child = spawn(process.execPath, ['scripts/emulators.mjs', 'performance'], {
       cwd: target,
       stdio: 'inherit',
-      env: { ...process.env, ITERDAY_PERFORMANCE_ISOLATED: '1' },
+      env: {
+        ...process.env,
+        ITERDAY_PERFORMANCE_ISOLATED: '1',
+        ITERDAY_REPEAT_TEAM: teamOnly ? '1' : '0',
+      },
     });
     const stop = () => child.kill('SIGINT');
     process.once('SIGINT', stop);
@@ -62,6 +67,33 @@ try {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+  }
+  if (teamOnly && code === 0) {
+    const dir = join(report, 'performance-results');
+    const runs = await Promise.all(
+      ['team-crud.json', 'team-crud-2.json', 'team-crud-3.json'].map(async (file) =>
+        JSON.parse(await readFile(join(dir, file), 'utf8')),
+      ),
+    );
+    const summary = Object.entries(runs[0]).flatMap(([action, metrics]) => {
+      if (typeof metrics.ms !== 'number') return [];
+      const times = runs.map((r) => r[action].ms).sort((a, b) => a - b);
+      const maximum = (field) => Math.max(...runs.map((r) => r[action][field]));
+      return [
+        {
+          action,
+          medianMs: times[1],
+          minMs: times[0],
+          maxMs: times[2],
+          maxDocuments: maximum('documents'),
+          maxTransactionReads: maximum('transactionReads'),
+          maxAggregates: maximum('aggregates'),
+          maxNewListeners: maximum('listeners'),
+        },
+      ];
+    });
+    await writeFile(join(dir, 'team-summary.json'), JSON.stringify(summary, null, 2));
+    console.table(summary);
   }
   console.log(`Performance evidence: ${report}`);
   process.exitCode = code;

@@ -6,7 +6,7 @@
 
 1. 使用 `.nvmrc` 的 Node 版本、Java 21 和锁定依赖，运行 lint、类型检查、单元测试和构建。
 2. 在 `demo-iterday` 的独立 Auth / Firestore Emulators 中验证 Rules、事务、桌面 / 手机流程和 Hosting 路由。此 job 没有生产配置和云端发布权限。
-3. 在新的生产 job 中确认提交仍为远端 `main`，注入配置，生成 Owner 专用 Rules，并重新执行正式构建。
+3. 在新的生产 job 中确认提交仍为远端 `main`，注入配置，生成匹配站点 Owner 和发布模式的 Rules，并重新执行正式构建。
 4. 使用短期 Google 身份先部署 Firestore Rules / 索引，再部署 Hosting。任一步失败立即停止，不使用 `--force` 删除额外索引。
 5. 核对线上首页、`/board`、`/reviews/daily` 与本次构建的 HTML 是否一致。
 
@@ -22,12 +22,24 @@
 | Secret   | `VITE_FIREBASE_AUTH_DOMAIN`      | 已配置的生产 Auth domain                        |
 | Secret   | `VITE_FIREBASE_APP_ID`           | 当前 Web App ID                                 |
 | Secret   | `VITE_OWNER_UID`                 | 与生产 Rules 一致的唯一 Owner UID               |
+| Secret   | `VITE_TEST_ACCOUNT_UID`          | 可选。预置的独立测试账号 UID。留空关闭测试入口，严禁配置密码。 |
 | Variable | `FIREBASE_PROJECT_ID`            | 现有生产 Firebase 项目 ID                       |
 | Variable | `VITE_AUTH_REDIRECT`             | `false`，或已完成同域验证后的 `true`            |
 | Variable | `GCP_WORKLOAD_IDENTITY_PROVIDER` | 完整的 Google Workload Identity Provider 资源名 |
+| Variable | `VITE_ACCESS_MODE` | 默认 `owner`。可选 `personal`、`teams`。 |
+| Variable | `VITE_ASSIGNMENT_MODE` | 默认 `enabled`。使用 `read-only` 暂停改派。 |
+| Variable | `VITE_PLANNING_MODE` | 默认 `full`。可选 `schedule`、`read-only`。 |
 | Variable | `GCP_DEPLOY_SERVICE_ACCOUNT`     | 专用发布服务账号邮箱                            |
 
 CI 的 `npm run firebase:prepare -- --ci` 只读取注入的值。缺少必需值、使用 demo 项目或无效 Owner 会失败，不回退到 `.env.local`。不要将真实值写入工作流文件。
+
+## 现有项目的升级与回退
+
+- 获得线上操作授权后，核实原 Firebase 项目、站点 Owner UID、Google 注册设置与授权域名。在受控位置保留可恢复的备份，先验证恢复方法。不要把数据或身份信息放入仓库。
+- 选择无并发编辑的核对窗口，比较原账号各集合中的文档路径、ID、层级、标题、标签色、归档、排序、状态与完成时间、回顾正文及快照。单独记录已有的旧状态时间补齐。开通和切换团队不应生成任何个人业务写入。
+- 使用同一组模式变量生成 Rules 和前端。先保留 `owner` 验证原账号。可分阶段切换到 `personal` 验证准入，再切到 `teams` 验证直接添加、指派、共享排期和私密回顾。每次先部署兼容的 Rules 和索引，等所有集合及集合组索引 READY 后再发布 Hosting。对真实账号验证查询与越权拒绝。
+- 暂停基准新增与对比时使用 `VITE_PLANNING_MODE=schedule`。冻结排期时改用 `read-only`，同时停止依赖、重新挂接与永久删除。独立冻结指派可用 `VITE_ASSIGNMENT_MODE=read-only`。切到 `VITE_ACCESS_MODE=personal` 关闭团队访问，切到 `owner` 只保留原 Google 账号。停用测试账号前，先将其创建且仍需使用的团队移交给其他成员，再移除测试成员。测试 UID 为独立开关，需要同时清空 `VITE_TEST_ACCOUNT_UID` 才能停用密码访问。各模式均保留数据，恢复后复核。
+- 如果个人数据核对不一致、发生访问越权、链式调整漏项、快照不完整或索引与事务验证失败，停止扩大开放。不要用旧版不识别新字段的应用或全库覆盖来回退。发布工作流会在推送到 main 后自动执行，变更模式和推送都应按实际授权安排。
 
 ## Google Cloud 发布身份
 

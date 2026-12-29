@@ -3,6 +3,9 @@ if (process.env.ITERDAY_PERFORMANCE_ISOLATED !== '1')
   throw new Error('Use npm run test:performance to create an isolated demo workspace.');
 export default defineConfig({
   testDir: './tests/performance',
+  ...(process.env.ITERDAY_REPEAT_TEAM === '1'
+    ? { testMatch: '**/team-crud.spec.ts', repeatEach: 3 }
+    : {}),
   workers: 1,
   fullyParallel: false,
   timeout: 300000,

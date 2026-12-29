@@ -1,79 +1,108 @@
+import { useT } from '@/i18n/language';
 import { useMemo, useState } from 'react';
 import type { Epic, Story } from '@/domain/types';
 import { useWorkspace } from '@/data/workspace-context';
 import { progressQueries } from '@/data/queries';
 import { useCounts } from '@/data/use-counts';
-import Button from '@mui/material/Button';
-import LinearProgress from '@mui/material/LinearProgress';
-import { faAngleDown } from '@fortawesome/free-solid-svg-icons';
-import { Icon } from '@/components/icon';
+import { Button } from '@/components/ui/button';
 import { ErrorMessage, Loading } from '@/components/feedback';
 
-export function ProjectProgress({ epic, stories }: { epic: Epic; stories: Story[] }) {
+function useProgress(ids: string[]) {
   const { repo } = useWorkspace();
-  const [shown, setShown] = useState(5);
+  const key = JSON.stringify([...ids].sort());
+  const queries = useMemo(() => progressQueries(repo, JSON.parse(key) as string[]), [repo, key]);
+  const counts = useCounts(repo, queries);
+  const width = queries.length / 2;
+  const total = counts.values.slice(0, width).reduce((a, b) => a + b, 0);
+  const done = counts.values.slice(width).reduce((a, b) => a + b, 0);
+  return { ready: counts.ready, error: counts.error, total, done };
+}
+
+function StoryProgress({ story }: { story: Story }) {
+  const t = useT();
+  const { ready, error, total, done } = useProgress([story.id]);
+  if (error) return <ErrorMessage>{error}</ErrorMessage>;
+  return (
+    <span>
+      {story.title}
+      <small>{ready ? t('{done}/{total} tasks', { done, total }) : t('Loading…')}</small>
+    </span>
+  );
+}
+
+export function ProjectProgress({ epic, stories }: { epic: Epic; stories: Story[] }) {
+  const t = useT();
+  const [shown, setShown] = useState(stories.length > 10 ? 0 : 5);
   const children = stories.filter((s) => s.epicId === epic.id);
-  const key = JSON.stringify(children.map((s) => s.id).sort());
-  /* eslint-disable react-hooks/preserve-manual-memoization -- Keep SDK Query identity stable; compiler cannot infer SDK purity. */
-  const spec = useMemo(
-    () => progressQueries(repo, JSON.parse(key) as string[], shown),
-    [repo, key, shown],
-  );
-  /* eslint-enable react-hooks/preserve-manual-memoization */
-  const counts = useCounts(spec.queries);
-  const sums = spec.groups.map((group, index) =>
-    group.map((queries, position) => {
-      const offset =
-        spec.groups.slice(0, index).flat(2).length + group.slice(0, position).flat().length;
-      return counts.values.slice(offset, offset + queries.length).reduce((a, b) => a + b, 0);
-    }),
-  );
-  const [total, done] = sums[0];
+  const { ready, error, total, done } = useProgress(children.map((s) => s.id));
   return (
     <div className="progress-project">
       <div className="progress-heading">
         <strong>{epic.title}</strong>
         <span className="muted">
-          {counts.ready
+          {ready
             ? total
-              ? `${done}/${total} tasks · ${Math.round((done / total) * 100)}%`
-              : 'Task completion ratio: N/A'
-            : 'Loading…'}
+              ? `${t('{done}/{total} tasks', { done, total })} · ${Math.round((done / total) * 100)}%`
+              : t('Task completion ratio: N/A')
+            : error
+              ? t('Unavailable')
+              : t('Loading…')}
         </span>
       </div>
-      {counts.error && <ErrorMessage>{counts.error}</ErrorMessage>}
-      {!counts.ready ? (
-        <Loading />
+      {error && <ErrorMessage>{error}</ErrorMessage>}
+      {!ready && !error && <Loading />}
+      {ready && (
+        <div className="progress-track">
+          <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+        </div>
+      )}
+      {children.length === 1 && ready ? (
+        <div className="story-progress">
+          <span>
+            {children[0].title}
+            <small>{t('{done}/{total} tasks', { done, total })}</small>
+          </span>
+        </div>
       ) : (
-        <>
-          <LinearProgress
-            className="progress-track"
-            variant="determinate"
-            color="success"
-            value={total ? (done / total) * 100 : 0}
-            aria-label={`${epic.title} task completion`}
-          />
-          <div className="story-progress">
-            {spec.ids.slice(0, shown).map((id, index) => (
-              <span key={id}>
-                {children.find((s) => s.id === id)?.title}
-                <small>
-                  {sums[index + 1][1]}/{sums[index + 1][0]} tasks
-                </small>
-              </span>
-            ))}
-          </div>
-          {children.length > shown && (
-            <Button
-              variant="text"
-              size="small"
-              startIcon={<Icon icon={faAngleDown} />}
-              onClick={() => setShown((n) => n + 5)}
-            >
-              More Stories
-            </Button>
-          )}
-        </>
+        children.length > 1 && (
+          <>
+            {(stories.length > 10 || !shown) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-expanded={shown > 0}
+                aria-label={t(shown ? 'Hide Stories · {title}' : 'Show Stories · {title}', {
+                  title: epic.title,
+                })}
+                onClick={() => setShown(shown ? 0 : 5)}
+              >
+                {shown
+                  ? t('Hide Stories')
+                  : t('Show Stories ({count})', { count: children.length })}
+              </Button>
+            )}
+            {shown > 0 && (
+              <>
+                <div className="story-progress">
+                  {children.slice(0, shown).map((story) => (
+                    <StoryProgress key={story.id} story={story} />
+                  ))}
+                </div>
+                {children.length > shown && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShown((n) => n + 5)}
+                  >
+                    {t('More Stories')}
+                  </Button>
+                )}
+              </>
+            )}
+          </>
+        )
       )}
     </div>
   );

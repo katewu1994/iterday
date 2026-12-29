@@ -8,6 +8,7 @@ import {
   resetData,
 } from '../integration/helpers';
 import type { Epic, Task } from '../../src/domain/types';
+import { rowTool } from './navigation';
 
 test('deletes a task from its Board editor only after confirmation and preserves cancelled edits', async ({
   page,
@@ -71,24 +72,20 @@ for (const archived of [false, true]) {
       const project = page
         .locator('section.project')
         .filter({ has: page.getByRole('heading', { name: epic.title, exact: true }) });
-      const remove = () =>
-        project.getByRole('button', { name: `Delete ${epic.title} permanently`, exact: true });
+      const remove = () => rowTool(project, epic.title, `Delete ${epic.title} permanently`);
       await expect(project.getByRole('heading', { name: epic.title, exact: true })).toBeVisible();
-      await expect(remove()).toBeVisible();
-      await expect(
-        project.getByRole('button', { name: `Archive ${epic.title}`, exact: true }),
-      ).toBeVisible();
-      await expect(
-        project.getByRole('button', { name: `Delete ${story.title} permanently`, exact: true }),
-      ).toBeVisible();
-      await expect(
-        project.getByRole('button', { name: `Delete ${task.title} permanently`, exact: true }),
-      ).toBeVisible();
+      await remove();
+      await rowTool(project, epic.title, `Archive ${epic.title}`);
+      await page.keyboard.press('Escape');
+      for (const { title } of [story, task]) {
+        await rowTool(project, title, `Delete ${title} permanently`);
+        await page.keyboard.press('Escape');
+      }
       if (archived) {
         await archiveEpicWithOpenWork(c.repo, epic.id);
         await page.getByLabel('Show archived').check();
       }
-      await remove().click();
+      await (await remove()).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('heading', { name: 'Delete Epic permanently?' })).toBeVisible();
       await expect(dialog.getByText('1 Epic', { exact: true })).toBeVisible();
@@ -101,7 +98,7 @@ for (const archived of [false, true]) {
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toHaveCount(0);
       expect(await list(c.db, 'epics')).toHaveLength(1);
-      await remove().click();
+      await (await remove()).click();
       const confirmation = dialog.getByLabel('Type DELETE to confirm');
       await confirmation.fill('delete');
       await expect(

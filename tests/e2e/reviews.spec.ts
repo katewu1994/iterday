@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { resetData } from '../integration/helpers';
+import { follow } from './navigation';
 test('daily and ISO weekly reflections persist and historical periods load honestly', async ({
   page,
 }) => {
@@ -21,7 +22,7 @@ test('daily and ISO weekly reflections persist and historical periods load hones
   await expect(page.getByLabel('Notes', { exact: true })).toHaveValue('');
   await page.getByRole('button', { name: 'Next period', exact: true }).click();
   await expect(page.getByLabel('Notes', { exact: true })).toHaveValue('毎日、少しずつ。');
-  await page.getByRole('link', { name: 'Weekly review', exact: true }).click();
+  await follow(page, 'Weekly review');
   await page.getByLabel('Week containing', { exact: true }).fill('2021-01-01');
   await expect(page.getByText('2020-W53', { exact: true })).toBeAttached();
   await expect(page.getByText('N/A', { exact: true })).toBeVisible();

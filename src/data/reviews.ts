@@ -1,8 +1,10 @@
-import { serverTimestamp } from 'firebase/firestore';
+import { readInTransaction } from './query-client';
+import { doc, serverTimestamp } from 'firebase/firestore';
 import { z } from 'zod';
 import { ConflictError, Repository, runTransaction } from './repository';
 import { period } from '@/domain/dates';
 import type { TaskPeriodMetrics } from '@/domain/metrics';
+import type { Team } from '@/domain/workspaces';
 import type { Review } from '@/domain/types';
 export const reviewSchema = z.object({
   achievements: z.string().max(20000, 'Use 20,000 characters or fewer.'),
@@ -22,14 +24,23 @@ export async function saveReview(
   const range = period(type, date);
   const fields = reviewSchema.parse(text);
   const ref = repo.ref('reviews', range.id);
-  await runTransaction(repo.db, async (tx) => {
-    const snap = await tx.get(ref);
+  await runTransaction(repo, async (tx) => {
+    const snap = await readInTransaction(tx, ref);
     const current = snap.exists() ? (snap.data() as Review) : null;
     if (
       (current && (!baseline || !current.updatedAt.isEqual(baseline.updatedAt))) ||
       (!current && baseline)
     )
       throw new ConflictError();
+    if (repo.teamId) {
+      const team = await repo.read<Team>(tx, doc(repo.db, 'teams', repo.teamId));
+      if (team.archived) throw new Error('This team is archived.');
+      tx.set(doc(repo.db, 'users', repo.uid, 'teamJournals', repo.teamId), {
+        teamId: team.id,
+        teamName: team.name,
+        updatedAt: serverTimestamp(),
+      });
+    }
     tx.set(
       ref,
       {
@@ -58,7 +69,7 @@ export async function saveReview(
   });
   // Read directly through a server transaction. A listener-backed read can still
   // observe its pre-save snapshot before the write reaches the active listener.
-  return runTransaction(repo.db, async (tx) => {
+  return runTransaction(repo, async (tx) => {
     const saved = await repo.read<Review>(tx, ref);
     if (Object.entries(fields).some(([key, value]) => saved[key as keyof ReviewText] !== value))
       throw new ConflictError();

@@ -9,6 +9,7 @@ import {
 } from './repository';
 import { planOrder, type Placement } from '@/domain/ordering';
 import type { Task, TaskStatus } from '@/domain/types';
+import { prepareLinkMove, moveLinks, type LinkMove } from './dependency-moves';
 import { globalOrderWindow } from './global-task-order';
 
 export async function moveTask(
@@ -29,9 +30,10 @@ export async function saveTask(
   target: TaskStatus,
   globalColumn?: Task[],
   op = repo.newId(),
+  confirmed?: LinkMove,
 ) {
-  if (target === baseline.status) return repo.editTask(baseline, input, op);
-  return mutateTask(repo, baseline, target, globalColumn, {}, op, cleanTaskInput(input));
+  if (target === baseline.status) return repo.editTask(baseline, input, op, confirmed);
+  return mutateTask(repo, baseline, target, globalColumn, {}, op, cleanTaskInput(input), confirmed);
 }
 
 async function mutateTask(
@@ -42,6 +44,7 @@ async function mutateTask(
   placement: Placement,
   op: string,
   fields?: ReturnType<typeof cleanTaskInput>,
+  confirmed?: LinkMove,
 ) {
   const changingStatus = baseline.status !== target;
   if (!changingStatus && !placement.anchorId && !placement.end) return;
@@ -58,8 +61,11 @@ async function mutateTask(
     throw new Error(
       'This reorder spans too many Stories for a single safe write. Choose a different insertion point.',
     );
-  await runTransaction(repo.db, async (tx) => {
-    const current = await repo.read<Task>(tx, repo.ref('tasks', baseline.id));
+  const links = fields
+    ? await prepareLinkMove(repo, baseline, fields.storyId, confirmed)
+    : undefined;
+  const epic = await runTransaction(repo, async (tx) => {
+    const current = await repo.readTask(tx, baseline);
     if (current.lastOperationId === `move:${op}`) {
       if (current.status !== target || current.archivedAt) throw new ConflictError();
       if (fields) {
@@ -71,7 +77,8 @@ async function mutateTask(
           (saved.description ?? '') !== fields.description ||
           saved.storyId !== fields.storyId ||
           saved.priority !== fields.priority ||
-          (saved.dueDate ?? null) !== fields.dueDate
+          (saved.dueDate ?? null) !== fields.dueDate ||
+          (fields.assigneeUid !== undefined && saved.assigneeUid !== fields.assigneeUid)
         )
           throw new ConflictError();
       }
@@ -79,20 +86,35 @@ async function mutateTask(
     }
     assertBaseline(current, baseline);
     if (current.archivedAt) throw new Error('Restore the task before moving it.');
-    const oldParents = await repo.taskParents(tx, current.storyId);
-    const parents =
+    const [oldParents, destination] = await Promise.all([
+      repo.taskParents(tx, current.storyId),
       fields && fields.storyId !== current.storyId
-        ? await repo.taskParents(tx, fields.storyId)
-        : oldParents;
-    for (const candidate of candidates) {
-      if (candidate.id === current.id) continue;
-      const latest = await repo.read<Task>(tx, repo.ref('tasks', candidate.id));
-      assertBaseline(latest, candidate);
-      if (latest.archivedAt || latest.status !== target || latest.sortOrder !== candidate.sortOrder)
-        throw new Error('The neighboring tasks changed. Refresh and retry the move.');
-      await repo.taskParents(tx, latest.storyId);
+        ? repo.taskParents(tx, fields.storyId)
+        : undefined,
+      fields ? repo.checkAssignee(tx, fields.assigneeUid, current.assigneeUid) : undefined,
+      ...candidates
+        .filter((candidate) => candidate.id !== current.id)
+        .map(async (candidate) => {
+          const latest = await repo.readTask(tx, candidate);
+          assertBaseline(latest, candidate);
+          if (
+            latest.archivedAt ||
+            latest.status !== target ||
+            latest.sortOrder !== candidate.sortOrder
+          )
+            throw new Error('The neighboring tasks changed. Refresh and retry the move.');
+          await repo.taskParents(tx, latest.storyId);
+        }),
+    ]);
+    const parents = destination ?? oldParents;
+    if (destination) {
+      await moveLinks(repo, tx, oldParents.epic, parents.epic, links);
+      repo.touchParents(
+        tx,
+        [oldParents, parents],
+        links?.disconnect.length ? 'move:' + op : undefined,
+      );
     }
-    if (fields && fields.storyId !== current.storyId) repo.touchParents(tx, [oldParents, parents]);
     for (const update of plan.updates) {
       const isMoving = update.task.id === baseline.id;
       tx.update(repo.ref('tasks', update.task.id), {
@@ -103,6 +125,12 @@ async function mutateTask(
         ...(isMoving && changingStatus
           ? {
               status: target,
+              ...(target === 'doing' &&
+              current.firstStartedAt === null &&
+              !current.statusChangedAt?.done &&
+              !current.completedAt
+                ? { firstStartedAt: serverTimestamp() }
+                : {}),
               completedAt: target === 'done' ? serverTimestamp() : null,
               [`statusChangedAt.${target}`]: serverTimestamp(),
               ...(target !== 'done' && !current.statusChangedAt?.done && current.completedAt
@@ -112,5 +140,9 @@ async function mutateTask(
           : {}),
       });
     }
+    return parents.epic;
   });
+  if (links?.disconnect.length) await repo.refreshLinked(links.source);
+  if (changingStatus && (baseline.status === 'done' || target === 'done'))
+    await repo.refreshLinked(epic, [baseline.id]);
 }

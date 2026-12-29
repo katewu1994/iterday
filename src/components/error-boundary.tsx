@@ -1,31 +1,30 @@
+import { useT, LanguagePicker } from '@/i18n/language';
 import { Component, type ReactNode } from 'react';
-import Button from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
-import { faArrowsRotate } from '@fortawesome/free-solid-svg-icons';
-import { Icon } from './icon';
+import { Button } from './ui/button';
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   render() {
-    return this.state.failed ? (
-      <main className="auth-page">
-        <Paper component="section" variant="outlined" className="panel auth-card">
-          <h1>Let’s try that again.</h1>
-          <p className="muted">
-            The workspace could not be displayed. Reload to reconnect and fetch the latest version.
-          </p>
-          <Button
-            startIcon={<Icon icon={faArrowsRotate} />}
-            onClick={() => window.location.reload()}
-          >
-            Reload workspace
-          </Button>
-        </Paper>
-      </main>
-    ) : (
-      this.props.children
-    );
+    return this.state.failed ? <WorkspaceError /> : this.props.children;
   }
+}
+
+function WorkspaceError() {
+  const t = useT();
+  return (
+    <main className="auth-page">
+      <section className="panel auth-card">
+        <h1>{t('Let’s try that again.')}</h1>
+        <p className="muted">
+          {t(
+            'The workspace could not be displayed. Reload to reconnect and fetch the latest version.',
+          )}
+        </p>
+        <Button onClick={() => window.location.reload()}>{t('Reload workspace')}</Button>
+      </section>
+      <LanguagePicker />
+    </main>
+  );
 }

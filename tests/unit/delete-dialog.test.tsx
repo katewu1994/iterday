@@ -28,6 +28,8 @@ const task: Task = {
 };
 const target = { kind: 'epic' as const, entity: epic };
 const plan: DeletionPlan = {
+  scope: 'test',
+  dependencies: [],
   target,
   entries: [target, { kind: 'story', entity: story }, { kind: 'task', entity: task }],
   ancestors: [],

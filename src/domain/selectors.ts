@@ -17,10 +17,14 @@ export function taskHiddenReason(task: Task, data: Workspace) {
   return storyHiddenReason(story, data.epics) ?? (task.archivedAt ? 'Task archived' : null);
 }
 export function visibleStories(data: Workspace) {
-  return data.stories.filter((s) => !storyHiddenReason(s, data.epics));
+  const active = new Set(
+    data.epics.filter((epic) => epic.status === 'active').map((epic) => epic.id),
+  );
+  return data.stories.filter((s) => s.status !== 'archived' && active.has(s.epicId));
 }
 export function visibleTasks(data: Workspace) {
-  return data.tasks.filter((t) => !taskHiddenReason(t, data)).sort(compareOrder);
+  const visible = new Set(visibleStories(data).map((story) => story.id));
+  return data.tasks.filter((t) => !t.archivedAt && visible.has(t.storyId)).sort(compareOrder);
 }
 export function taskParents(task: Task, data: Workspace) {
   const story = data.stories.find((s) => s.id === task.storyId);

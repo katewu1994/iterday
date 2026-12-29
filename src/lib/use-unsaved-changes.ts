@@ -1,29 +1,50 @@
-import { useEffect } from 'react';
+import { useT } from '@/i18n/language';
+import type { Translate } from '@/i18n/translate';
+import { useEffect, useState } from 'react';
+import { useBlocker } from 'react-router-dom';
+
+const drafts = new Set<symbol>();
+export function confirmDiscard(t: Translate) {
+  return (
+    drafts.size === 0 || window.confirm(t('Leave this page and discard your unsaved changes?'))
+  );
+}
+
+// One guard handles links, workspace changes, programmatic navigation and
+// Back/Forward. Signing out also calls confirmDiscard before changing identity.
+export function useNavigationGuard() {
+  const t = useT();
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      drafts.size > 0 &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search),
+  );
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (confirmDiscard(t)) blocker.proceed();
+    else blocker.reset();
+  }, [blocker, t]);
+}
+
 export function useUnsavedChanges(dirty: boolean) {
+  const [key] = useState(() => Symbol());
   useEffect(() => {
     if (!dirty) return;
-    const unload = (event: BeforeUnloadEvent) => {
+    drafts.add(key);
+    function unload(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = '';
-    };
-    const navigate = (event: MouseEvent) => {
-      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
-      const href = anchor?.getAttribute('href');
-      if (
-        href &&
-        !href.startsWith('#') &&
-        href !== window.location.pathname &&
-        !window.confirm('You have unsaved review text. Leave this page and discard it?')
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
+    }
     window.addEventListener('beforeunload', unload);
-    document.addEventListener('click', navigate, true);
     return () => {
+      drafts.delete(key);
       window.removeEventListener('beforeunload', unload);
-      document.removeEventListener('click', navigate, true);
     };
-  }, [dirty]);
+  }, [dirty, key]);
+  // A successful submission can immediately navigate before effect cleanup.
+  // Release this form's guard only. Other drafts must remain protected.
+  return () => {
+    drafts.delete(key);
+  };
 }

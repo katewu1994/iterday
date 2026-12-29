@@ -1,10 +1,11 @@
+import { useT } from '@/i18n/language';
 import { useEffect, useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
-import Button from '@mui/material/Button';
-import { faRotateRight, faTrashCan } from '@fortawesome/free-solid-svg-icons';
-import { Icon } from '@/components/icon';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ErrorMessage } from '@/components/feedback';
+import { DependencyList } from './dependency-list';
+import { useSpace } from '@/data/space-context';
 import { useWorkspace } from '@/data/workspace-context';
 import {
   deleteEntities,
@@ -25,7 +26,9 @@ export function DeleteDialog({
   onClose: () => void;
   onDeleted?: () => void;
 }) {
+  const t = useT();
   const { repo } = useWorkspace();
+  const { team } = useSpace();
   const [plan, setPlan] = useState<DeletionPlan | null>(null);
   const [loading, setLoading] = useState<'checking' | 'slow' | 'finished'>('checking');
   const [pending, setPending] = useState<DeletionRead[]>([]);
@@ -68,45 +71,64 @@ export function DeleteDialog({
     }
   }
   const counts = plan && deletionCounts(plan);
-  const name = target.kind === 'epic' ? 'Epic' : target.kind === 'story' ? 'Story' : 'Task';
+  const name =
+    target.kind === 'epic' ? t('Epic') : target.kind === 'story' ? t('Story') : t('Task');
   return (
     <Dialog
       open
-      title={`Delete ${name} permanently?`}
-      description="This cannot be undone. Task status timestamps will be deleted. Saved Reviews will be kept."
+      title={t('Delete {kind} permanently?', { kind: name })}
+      description={t(
+        'This cannot be undone. Task status timestamps will be deleted. Saved Reviews will be kept.',
+      )}
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
     >
+      <p className="muted text-xs">{team?.name ?? t('Personal')}</p>
       <p className="archive-title">{target.entity.title}</p>
       {loading !== 'finished' && (
         <p className="muted" role="status">
-          {loading === 'slow'
-            ? `Still checking ${pending.join(' and ') || 'items'}. You can keep waiting or retry.`
-            : 'Checking items to delete…'}
+          {loading === 'slow' && pending.length
+            ? t('Still checking {items}. You can keep waiting or retry.', {
+                items: new Intl.ListFormat(t.lang).format(pending.map((read) => t(read))),
+              })
+            : t('Checking items to delete…')}
         </p>
       )}
       {counts && (
-        <div className="delete-scope" aria-label="Items to permanently delete">
-          <p>This will permanently delete:</p>
+        <div className="delete-scope" aria-label={t('Items to permanently delete')}>
+          <p>{t('This will permanently delete:')}</p>
           <ul>
-            {counts.epic > 0 && <li>{counts.epic} Epic</li>}
+            {counts.epic > 0 && <li>{t('{count} Epic', { count: counts.epic })}</li>}
             {counts.story > 0 && (
               <li>
-                {counts.story} {counts.story === 1 ? 'Story' : 'Stories'}
+                {t(counts.story === 1 ? '{count} Story' : '{count} Stories', {
+                  count: counts.story,
+                })}
               </li>
             )}
             {counts.task > 0 && (
               <li>
-                {counts.task} {counts.task === 1 ? 'Task' : 'Tasks'}
+                {t(counts.task === 1 ? '{count} Task' : '{count} Tasks', { count: counts.task })}
               </li>
             )}
+            {!!plan?.dependencies.length && (
+              <li>{t('{count} dependencies', { count: plan.dependencies.length })}</li>
+            )}
           </ul>
+          {plan && plan.dependencies.length > 0 && (
+            <DependencyList title={t('Links to remove')} links={plan.dependencies} />
+          )}
+          <p className="muted">
+            {t(
+              'Saved baselines keep the original titles and dates. They cannot restore deleted items.',
+            )}
+          </p>
         </div>
       )}
       {plan && (
         <div className="field">
-          <label htmlFor="delete-confirmation">Type DELETE to confirm</label>
+          <label htmlFor="delete-confirmation">{t('Type DELETE to confirm')}</label>
           <Input
             id="delete-confirmation"
             autoComplete="off"
@@ -120,28 +142,26 @@ export function DeleteDialog({
       {error && <ErrorMessage>{error}</ErrorMessage>}
       {loading !== 'checking' && !plan && (
         <Button
-          variant="outlined"
-          startIcon={<Icon icon={faRotateRight} />}
+          variant="outline"
           onClick={() => {
             setLoading('checking');
             setError(null);
             setAttempt((value) => value + 1);
           }}
         >
-          Retry loading
+          {t('Retry loading')}
         </Button>
       )}
       <div className="form-actions">
-        <Button variant="text" disabled={busy} onClick={onClose} data-autofocus="">
-          Cancel
+        <Button type="button" data-safe-action variant="ghost" disabled={busy} onClick={onClose}>
+          {t('Cancel')}
         </Button>
         <Button
-          color="error"
-          startIcon={<Icon icon={faTrashCan} />}
+          variant="destructive"
           disabled={loading !== 'finished' || !plan || confirmation !== 'DELETE' || busy}
           onClick={() => void remove()}
         >
-          {busy ? 'Deleting…' : 'Delete permanently'}
+          {busy ? t('Deleting…') : t('Delete permanently')}
         </Button>
       </div>
     </Dialog>

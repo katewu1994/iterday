@@ -1,0 +1,389 @@
+.account-section,
+.account-id,
+.space-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.space-option svg,
+.account-section svg {
+  flex-shrink: 0;
+}
+.space-option:hover {
+  background: var(--accent-soft);
+}
+.workspace-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--fg);
+  background: var(--accent-soft);
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+.workspace-notice > button {
+  margin-inline-start: auto;
+}
+.space-list {
+  gap: 4px;
+}
+.space-option {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.space-option > span {
+  flex: 1;
+  min-width: 0;
+}
+.space-option[aria-current='true'] {
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+.space-option small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.space-list .space-option small:first-letter,
+.management-list .badge:first-letter {
+  text-transform: uppercase;
+}
+.account-section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.account-section .space-option {
+  padding: 8px 0;
+  gap: 8px;
+}
+.account-section .text-link {
+  flex: none;
+  font-size: 13px;
+}
+.account-id {
+  gap: 8px;
+}
+.account-id > span:empty {
+  display: none;
+}
+.journal-entries summary {
+  cursor: pointer;
+  min-height: 40px;
+  align-content: center;
+}
+.management {
+  max-width: 960px;
+  overflow-wrap: anywhere;
+}
+.management > .panel {
+  margin-bottom: 34px;
+}
+.management.settings-page {
+  max-width: 540px;
+}
+.language-setting {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.language-setting .language-picker {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 550;
+}
+.language-setting .language-control {
+  width: min(154px, 100%);
+}
+.language-setting .language-error {
+  margin-top: 8px;
+}
+.profile-account {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 18px;
+}
+.profile-account .muted {
+  font-size: 13px;
+}
+.settings-page .form-actions {
+  flex-wrap: wrap;
+}
+.settings-page .field-input:is(:user-invalid, [aria-invalid='true']) {
+  border-color: var(--danger);
+}
+.settings-page .form-result:empty {
+  margin: 0;
+}
+.inline-form {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.inline-form label {
+  flex: 1;
+  min-width: min(100%, 230px);
+  font-size: 13px;
+}
+.inline-form input {
+  margin-top: 6px;
+}
+.inline-form button {
+  min-height: 42px;
+}
+.form-result {
+  margin-top: 10px;
+  color: var(--success);
+}
+.management-list,
+.heading-hint + .row {
+  margin-top: 14px;
+}
+.management-list > li,
+.assignment-list li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.management-list > li:last-child {
+  padding-bottom: 0;
+}
+.management-list h3 {
+  margin-bottom: 5px;
+}
+.management-list small {
+  margin-left: 7px;
+  color: var(--muted);
+}
+.management-list .badge {
+  text-transform: capitalize;
+}
+.management-list .row {
+  gap: 6px;
+}
+.assignment-list {
+  margin-block: 14px;
+  overflow-wrap: anywhere;
+}
+.assignment-list ul {
+  max-height: 30dvh;
+  overflow: auto;
+  margin-top: 12px;
+}
+.assignment-list li {
+  font-size: 13px;
+  padding: 9px 0;
+}
+.journal-entries {
+  margin-top: 18px;
+}
+.journal-entries details {
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+.journal-entries summary {
+  font-weight: 550;
+}
+.journal-entries details > div {
+  margin: 14px 0;
+}
+.journal-entries details > div p {
+  white-space: pre-wrap;
+}
+.journal-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 7px;
+  margin-top: 12px;
+}
+
+@media (max-width: 700px) {
+  .management .page-header {
+    flex-wrap: wrap;
+  }
+}
+@media (pointer: coarse) {
+  .space-option,
+  .management button,
+  .journal-entries summary,
+  [role='dialog'] button {
+    min-height: 44px;
+  }
+  .profile button,
+  [role='dialog'] button:has(> svg:only-child) {
+    min-width: 44px;
+  }
+  [role='dialog'] :is(input:not([type='radio'], [type='checkbox']), select),
+  .inline-form input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+.assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 156px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.assignee svg {
+  flex: none;
+}
+.assignee > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-planning {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-left: 8px;
+  font-size: 13px;
+}
+.project-planning .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+.project-filters {
+  margin-bottom: 18px;
+}
+.project-filters {
+  flex-wrap: wrap;
+}
+.schedule-details {
+  margin-bottom: 16px;
+}
+.schedule-details summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding: 6px 0;
+}
+.plan-fields {
+  margin-block: 12px;
+}
+.plan-fields .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.plan-fields label.field,
+.inline-form label,
+.management label.field {
+  font-size: 13px;
+  min-width: 0;
+}
+.plan-fields input {
+  min-width: 0;
+}
+.task-schedule-link {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.dependency-list {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.dependency-list ul {
+  max-height: 26dvh;
+  overflow: auto;
+  font-size: 13px;
+}
+@media (max-width: 980px) {
+  .filter-row .filter-select {
+    min-width: 0;
+    max-width: min(100%, 190px);
+  }
+}
+@media (max-width: 700px) {
+  .project-planning {
+    width: 100%;
+    margin: 0 0 0 46px;
+  }
+  .project-planning .text-link {
+    min-height: 42px;
+  }
+  .project-task > .assignee {
+    order: 2;
+    flex: 1 0 100%;
+    max-width: none;
+    padding: 0 0 6px 98px;
+  }
+  .filter-row .filter-select {
+    max-width: none;
+    flex: 1 1 120px;
+    width: auto;
+    min-height: 44px;
+    font-size: 13px !important;
+  }
+}
+@media (max-width: 420px) {
+  .form-grid,
+  .plan-fields .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+@media (max-width: 355px) {
+  .settings-page .form-actions button {
+    padding-inline: 8px;
+  }
+}
+
+/* Keep the native menu and keyboard handling. On touch Safari the system
+   control can paint a thin inset field despite the larger tap area. */
+@media (pointer: coarse) {
+  select.filter-select,
+  select.field-input {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) and (forced-colors: none) {
+  select.filter-select,
+  select.field-input {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: 28px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    background-position:
+      right 15px center,
+      right 10px center;
+    text-overflow: ellipsis;
+  }
+}

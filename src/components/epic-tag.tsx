@@ -1,6 +1,6 @@
-import { faTag } from '@fortawesome/free-solid-svg-icons';
+import { useT } from '@/i18n/language';
+import { Tag } from 'lucide-react';
 import type { Epic } from '@/domain/types';
-import { Icon } from './icon';
 
 export function EpicTag({
   epic,
@@ -9,9 +9,10 @@ export function EpicTag({
   epic: Pick<Epic, 'title' | 'tagColor'>;
   onEdit?: () => void;
 }) {
+  const t = useT();
   const content = (
     <>
-      <Icon icon={faTag} className="epic-tag-icon" />
+      <Tag size={11} aria-hidden="true" />
       <span>{epic.title}</span>
     </>
   );
@@ -21,8 +22,8 @@ export function EpicTag({
       type="button"
       className="epic-tag"
       data-color={color}
-      aria-label={`Edit Epic tag: ${epic.title}`}
-      title="Edit Epic tag"
+      aria-label={t('Edit Epic tag: {title}', { title: epic.title })}
+      title={t('Edit Epic tag')}
       onPointerDown={(event) => event.stopPropagation()}
       onTouchStart={(event) => event.stopPropagation()}
       onClick={onEdit}

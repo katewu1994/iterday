@@ -88,7 +88,7 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.revision.outputs.current == 'true'
-      - name: Prepare Owner rules and build the production app
+      - name: Prepare workspace rules and build the production app
         if: steps.revision.outputs.current == 'true'
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -96,6 +96,10 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_OWNER_UID: ${{ secrets.VITE_OWNER_UID }}
+          VITE_TEST_ACCOUNT_UID: ${{ secrets.VITE_TEST_ACCOUNT_UID }}
+          VITE_ACCESS_MODE: ${{ vars.VITE_ACCESS_MODE }}
+          VITE_ASSIGNMENT_MODE: ${{ vars.VITE_ASSIGNMENT_MODE }}
+          VITE_PLANNING_MODE: ${{ vars.VITE_PLANNING_MODE }}
           VITE_AUTH_REDIRECT: ${{ vars.VITE_AUTH_REDIRECT }}
         run: |
           npm run firebase:prepare -- --ci

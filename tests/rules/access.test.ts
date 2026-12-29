@@ -59,7 +59,10 @@ const task = () => ({
 });
 function db(uid = 'demo-owner') {
   return env
-    .authenticatedContext(uid, { email: 'owner@example.test' })
+    .authenticatedContext(uid, {
+      email: 'owner@example.test',
+      firebase: { sign_in_provider: 'google.com', identities: {} },
+    })
     .firestore() as unknown as Firestore;
 }
 // Exercise real SDK writes, including the ancestor updates required for membership changes.
@@ -104,6 +107,47 @@ afterAll(async () => {
 });
 
 describe('owner boundary', () => {
+  it('requires the exact password UID, address and provider, excluding the owner', async () => {
+    for (const [uid, email, provider] of [
+      ['demo-owner', 'iterday@login.iterday.test', 'password'],
+      ['other', 'iterday@login.iterday.test', 'password'],
+      ['iterday', 'unrelated@login.iterday.test', 'password'],
+      ['iterday', 'iterday@login.iterday.test', 'google.com'],
+      ['iterday', 'iterday@login.iterday.test', 'anonymous'],
+      ['iterday', 'iterday@login.iterday.test', 'custom'],
+      ['demo-owner', 'owner@login.iterday.test', 'password'],
+      ['demo-fixture', 'fixture@login.iterday.test', 'password'],
+      ['tester', 'tester@example.test', 'password'],
+      ['tester', 'tester@login.iterday.test', 'anonymous'],
+      ['tester', 'tester@login.iterday.test', 'custom'],
+    ] as const) {
+      const other = env
+        .authenticatedContext(uid, {
+          email,
+          firebase: { sign_in_provider: provider, identities: {} },
+        })
+        .firestore();
+      await assertFails(getDoc(doc(other, 'accountAccess', uid)));
+      await assertFails(getDoc(doc(other, 'teamNames', uid)));
+      await assertFails(getDoc(doc(other, 'teams/test-team')));
+      await assertFails(getDoc(doc(other, 'teams/test-team/teamMembers', uid)));
+      await assertFails(getDoc(doc(other, 'users', uid, 'settings', 'profile')));
+    }
+  });
+  it('refuses a matching UID with a password or anonymous sign-in instead of Google', async () => {
+    for (const provider of ['password', 'anonymous'] as const) {
+      const other = env
+        .authenticatedContext('demo-owner', {
+          firebase: { sign_in_provider: provider, identities: {} },
+        })
+        .firestore();
+      await assertFails(getDocs(collection(other, root + '/tasks')));
+      await assertFails(getDocs(collection(other, 'accountAccess')));
+      await assertFails(getDoc(doc(other, root + '/settings/profile')));
+      await assertFails(setDoc(doc(other, root + '/settings/profile'), profile()));
+      await assertFails(setDoc(doc(other, root + '/epics/e1'), epic()));
+    }
+  });
   it('allows owner reads/creates/updates/deletes and preserves saved Reviews', async () => {
     const owner = await parents();
     const batch = writeBatch(owner);
@@ -188,6 +232,8 @@ describe('owner boundary', () => {
     try {
       await assertFails(getDoc(doc(db(), `${root}/epics/e1`)));
       await assertFails(setDoc(doc(db(), `${root}/epics/e1`), epic()));
+      await assertFails(getDoc(doc(db(), root + '/settings/profile')));
+      await assertFails(setDoc(doc(db(), root + '/settings/profile'), profile()));
     } finally {
       await closed.cleanup();
       const restored = await initializeTestEnvironment({
@@ -196,6 +242,120 @@ describe('owner boundary', () => {
       });
       await restored.cleanup();
     }
+  });
+});
+
+function profile() {
+  return {
+    username: '小林 Kai',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastOperationId: 'create',
+  };
+}
+
+describe('private username', () => {
+  const path = root + '/settings/profile';
+  it('publishes only the exact local part or the committed username, with no profile metadata', async () => {
+    const owner = db();
+    const settings = doc(owner, path);
+    const name = doc(owner, 'teamNames/demo-owner');
+    for (const fields of [
+      {},
+      { username: null },
+      { username: 4 },
+      { username: 'demo-owner' },
+      { username: 'owner@example.test' },
+      { username: 'owner', email: 'owner@example.test' },
+    ])
+      await assertFails(setDoc(name, fields));
+    await assertSucceeds(setDoc(name, { username: 'owner' }));
+    await assertFails(setDoc(settings, profile()));
+    const custom = '🪴'.repeat(80);
+    const batch = writeBatch(owner);
+    batch.set(settings, { ...profile(), username: custom });
+    batch.set(name, { username: custom });
+    await assertSucceeds(batch.commit());
+    expect((await getDoc(name)).data()).toEqual({ username: custom });
+    await assertFails(updateDoc(name, { username: 'owner' }));
+    const reset = writeBatch(owner);
+    reset.update(settings, {
+      username: null,
+      updatedAt: serverTimestamp(),
+      lastOperationId: 'reset',
+    });
+    reset.set(name, { username: 'owner' });
+    await assertSucceeds(reset.commit());
+    await assertFails(getDocs(collection(owner, 'teamNames')));
+    await assertFails(deleteDoc(name));
+    const guest = env.unauthenticatedContext().firestore() as unknown as Firestore;
+    for (const other of [guest, db('demo-other')]) {
+      await assertFails(getDoc(doc(other, 'teamNames/demo-owner')));
+      await assertFails(setDoc(doc(other, 'teamNames/demo-owner'), { username: 'owner' }));
+    }
+    for (const nested of [
+      'teamNames/demo-owner/private/profile',
+      'teamNameAccess/demo-owner/teams/other',
+    ]) {
+      await assertFails(getDoc(doc(owner, nested)));
+      await assertFails(setDoc(doc(owner, nested), { username: 'owner' }));
+    }
+  });
+  it('only allows an eligible Google user to get their own singleton', async () => {
+    const owner = db();
+    const ref = doc(owner, path);
+    await assertSucceeds(setDoc(ref, profile()));
+    expect((await assertSucceeds(getDoc(ref))).data()?.username).toBe('小林 Kai');
+    const guest = env.unauthenticatedContext().firestore() as unknown as Firestore;
+    for (const other of [guest, db('demo-other')]) {
+      await assertFails(getDoc(doc(other, path)));
+      await assertFails(setDoc(doc(other, path), profile()));
+    }
+    await assertFails(getDocs(collection(owner, root + '/settings')));
+    for (const other of [
+      'users/demo-other/settings/profile',
+      root + '/settings/other',
+      path + '/more/one',
+      'teams/demo-owner/settings/profile',
+    ]) {
+      await assertFails(getDoc(doc(owner, other)));
+      await assertFails(setDoc(doc(owner, other), profile()));
+    }
+    await assertFails(deleteDoc(ref));
+  });
+
+  it('validates names, timestamps, receipts and the reset to default', async () => {
+    const ref = doc(db(), path);
+    const invalid = [
+      { username: 34 },
+      { username: '' },
+      { username: ' 　' },
+      { username: '\u200b' },
+      { username: ' a' },
+      { username: 'a　' },
+      { username: 'a\nb' },
+      { username: 'x'.repeat(81) },
+      { username: '🪴'.repeat(81) },
+      { email: 'example@example.test' },
+      { uid: 'demo-owner' },
+      { lastOperationId: '' },
+      { lastOperationId: 'a'.repeat(129) },
+      { updatedAt: Timestamp.fromMillis(1) },
+      { createdAt: Timestamp.fromMillis(1) },
+    ];
+    for (const fields of [...invalid, { username: null }])
+      await assertFails(setDoc(ref, { ...profile(), ...fields }));
+    await assertSucceeds(setDoc(ref, profile()));
+    const reset = { username: null, updatedAt: serverTimestamp(), lastOperationId: 'reset' };
+    for (const fields of [...invalid, { username: deleteField() }, { lastOperationId: 'create' }])
+      await assertFails(updateDoc(ref, { ...reset, ...fields }));
+    await assertSucceeds(updateDoc(ref, reset));
+    await assertSucceeds(
+      updateDoc(ref, { ...reset, username: 'あ'.repeat(80), lastOperationId: 'new' }),
+    );
+    await assertSucceeds(
+      updateDoc(ref, { ...reset, username: '🪴'.repeat(80), lastOperationId: 'emoji' }),
+    );
   });
 });
 describe('permanent deletion permissions', () => {

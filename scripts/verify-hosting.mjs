@@ -1,10 +1,29 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
+// Static SPA rewrites must also work for direct team and planning links.
+export const workspaceRoutes = [
+  '/',
+  '/board',
+  '/login',
+  '/dashboard?lang=ja',
+  '/reviews/daily',
+  '/gantt',
+  '/baselines',
+  '/accounts',
+  '/settings',
+  '/my-space',
+  '/journals',
+  '/t/example/members',
+  '/t/example/gantt/example',
+  '/t/example/baselines/example',
+  '/t/example/reviews/weekly',
+];
+
 export async function verifyHosting(baseUrl, expectedHtml, request = fetch) {
   const origin = new URL(baseUrl);
   if (origin.protocol !== 'https:') throw new Error('Hosting verification requires HTTPS.');
-  for (const path of ['/', '/board', '/reviews/daily']) {
+  for (const path of workspaceRoutes) {
     const url = new URL(path, origin);
     url.searchParams.set('verify', process.env.GITHUB_SHA ?? String(Date.now()));
     const response = await request(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });

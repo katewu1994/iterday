@@ -1,22 +1,14 @@
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
+import { emulatorRules } from './emulator-rules.mjs';
 
 const mode = process.argv[2] ?? 'start';
 if (!['start', 'test', 'e2e', 'e2e-built', 'smoke', 'performance'].includes(mode))
   throw new Error('Unknown emulator mode');
 await mkdir('.firebase', { recursive: true });
 const rules = await readFile('firestore.rules', 'utf8');
-const marker = "function ownerUid() { return ''; } // ITERDAY_OWNER";
-if (!rules.includes(marker))
-  throw new Error('Canonical rules owner marker is missing. Refusing to start.');
-await writeFile(
-  '.firebase/firestore.emulator.rules',
-  rules.replace(
-    marker,
-    "function ownerUid() { return 'demo-owner'; } // Local emulator identity only",
-  ),
-);
+await writeFile('.firebase/firestore.emulator.rules', emulatorRules(rules));
 const base = JSON.parse(await readFile('firebase.json', 'utf8'));
 await writeFile(
   '.firebase/firebase.emulator.json',
@@ -78,6 +70,9 @@ const child = spawn(resolve('node_modules/.bin/firebase'), args, {
     ...process.env,
     CI: mode === 'start' ? 'false' : 'true',
     ITERDAY_E2E_BUILD: String(mode === 'e2e-built'),
+    ...((mode === 'test' || mode.startsWith('e2e')) && {
+      ITERDAY_PASSWORD_FIXTURE: crypto.randomUUID(),
+    }),
     XDG_CONFIG_HOME: resolve('.firebase/cli-config'),
   },
 });

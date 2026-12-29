@@ -1,6 +1,5 @@
 import { FirebaseError } from 'firebase/app';
 import {
-  getDocFromServer,
   documentId,
   limit,
   orderBy,
@@ -14,7 +13,7 @@ import {
 import type { ActivityLog, Task, TaskStatus, TaskStatusTimes } from '@/domain/types';
 import { taskStatuses } from '@/domain/types';
 import type { Repository } from './repository';
-import { countQuery, readQuery } from './query-client';
+import { countQuery, readQuery, readDocument, readInTransaction, beginReads } from './query-client';
 import { userCollection } from './queries';
 
 export interface MigrationProgress {
@@ -28,6 +27,7 @@ export async function migrateTaskStatusTimes(
   progress: (value: MigrationProgress) => void = () => {},
   signal?: AbortSignal,
 ) {
+  if (repo.teamId) return;
   const tasks = userCollection(repo, 'tasks');
   const [total, migrated] = await Promise.all([
     countQuery(query(tasks)),
@@ -71,7 +71,8 @@ export async function migrateTaskStatusTimes(
       signal?.throwIfAborted();
       try {
         await runTransaction(repo.db, async (tx) => {
-          const currentSnapshot = await tx.get(snapshot.ref);
+          beginReads(tx);
+          const currentSnapshot = await readInTransaction(tx, snapshot.ref);
           if (!currentSnapshot.exists()) return;
           const current = currentSnapshot.data() as Task;
           if (complete(current)) return;
@@ -96,7 +97,7 @@ export async function migrateTaskStatusTimes(
               candidate.occurredAt.valueOf() >= current.createdAt.valueOf() &&
               (!fallback || candidate.occurredAt.valueOf() > fallback.valueOf())
             ) {
-              const proof = await tx.get(repo.ref('activity_logs', candidate.id));
+              const proof = await readInTransaction(tx, repo.ref('activity_logs', candidate.id));
               const log = proof.data() as ActivityLog | undefined;
               if (
                 !log ||
@@ -124,7 +125,7 @@ export async function migrateTaskStatusTimes(
         // our stale transaction, including under an archived ancestor. Only a
         // committed version marker can turn that denial into an idempotent success.
         if (!(error instanceof FirebaseError) || error.code !== 'permission-denied') throw error;
-        const latest = await getDocFromServer(snapshot.ref);
+        const latest = await readDocument(snapshot.ref);
         if (!latest.exists() || !complete(latest.data() as Task)) throw error;
       }
       completed++;

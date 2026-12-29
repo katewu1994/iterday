@@ -1,0 +1,1009 @@
+.gantt-page {
+  --timeline-ink: color-mix(in srgb, var(--muted), var(--fg) 12%);
+  --weekend: color-mix(in srgb, var(--soft), var(--surface) 28%);
+  --bar-base: var(--line-strong);
+  min-width: 0;
+}
+.gantt-project,
+.gantt-filterbar,
+.timeline-controls,
+.schedule-summary,
+.timeline-legend,
+.segmented,
+.timeline-caption,
+.timeline-title,
+.link-rows li,
+.schedule-summary button,
+.timeline-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gantt-project,
+.gantt-actions,
+.gantt-filterbar,
+.gantt-filterbar .filter-row,
+.timeline-controls,
+.schedule-summary,
+.timeline-legend {
+  flex-wrap: wrap;
+}
+.gantt-page .page-header {
+  align-items: end;
+}
+.gantt-page .page-header > div {
+  min-width: 0;
+}
+.gantt-project {
+  margin-top: 6px;
+}
+.gantt-project .filter-select {
+  font-size: 14px;
+  max-width: min(390px, 100%);
+  font-weight: 600;
+}
+.gantt-filterbar,
+.timeline-controls {
+  justify-content: space-between;
+}
+.gantt-filterbar .filter-row {
+  gap: 8px;
+}
+.gantt-filterbar .filter-select {
+  max-width: 190px;
+}
+.segmented {
+  border-radius: 9px;
+  gap: 2px;
+  background: var(--accent-soft);
+  padding: 3px;
+}
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  padding: 6px 10px;
+  min-height: 30px;
+  color: var(--muted);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.segmented [aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: var(--shadow-raised);
+}
+.schedule-summary {
+  font-size: 13px;
+  min-height: 46px;
+  color: var(--muted);
+  gap: 6px 16px;
+  padding: 7px 0;
+}
+.schedule-summary > button {
+  gap: 4px;
+  min-height: 32px;
+  align-items: center;
+}
+.schedule-summary > button[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--accent);
+}
+.schedule-summary [role='status'] {
+  margin-left: auto;
+  color: var(--success);
+}
+.schedule-summary [role='status']:empty {
+  display: none;
+}
+.risk-text {
+  color: var(--danger);
+}
+.timeline {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  position: relative;
+  isolation: isolate;
+}
+.timeline-controls {
+  padding: 10px 14px;
+}
+.timeline-controls .row {
+  gap: 3px;
+}
+.hidden-links,
+.drag-preview {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 16px 10px;
+  overflow-wrap: anywhere;
+}
+.drag-preview {
+  position: absolute;
+  top: 55px;
+  left: 12px;
+  right: 12px;
+  z-index: 14;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 6px;
+  padding: 9px 12px;
+  box-shadow: 0 2px 10px #0001;
+}
+.timeline-scroll {
+  --name-width: clamp(236px, 22vw, 320px);
+  --tick-line: color-mix(in srgb, var(--line), var(--surface) 32%);
+  --axis-height: 64px;
+  position: relative;
+  overflow: auto;
+  max-height: max(300px, 62dvh);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 940px auto 500px;
+  scrollbar-color: var(--muted) var(--bg);
+  border-block: 1px solid var(--line);
+  overscroll-behavior-inline: contain;
+  /* Sticky task names already sit in the visible area. Global inline
+     padding would scroll the calendar backwards on every focus restore. */
+  scroll-padding-top: calc(var(--axis-height) + 4px);
+}
+@supports not (content-visibility: auto) {
+  .timeline-scroll {
+    contain: layout style paint;
+  }
+}
+.time-canvas {
+  width: calc(var(--name-width) + var(--chart-width));
+}
+.time-header,
+.time-story,
+.time-task {
+  display: grid;
+  grid-template-columns: var(--name-width) var(--chart-width);
+  position: relative;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+}
+.time-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: var(--axis-height);
+  background: var(--bg);
+}
+.time-name {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  height: 100%;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 8px;
+  text-align: left;
+  overflow: hidden;
+  min-width: 0;
+}
+.time-name:focus-visible,
+.time-name button:focus-visible,
+.time-lane button:focus-visible {
+  outline-offset: -3px;
+}
+.time-header .time-name {
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  justify-content: space-between;
+}
+.time-header .text-link {
+  font-size: 12px;
+}
+.time-ruler {
+  display: grid;
+  grid-template-rows: 30px 33px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.time-months,
+.time-ticks {
+  display: flex;
+  align-items: stretch;
+}
+.time-months > div,
+.time-ticks > span {
+  flex: none;
+  border-right: 1px solid var(--line);
+  line-height: 30px;
+  white-space: nowrap;
+}
+.time-months > div {
+  border-bottom: 1px solid var(--line);
+  overflow: clip;
+}
+.time-months > div > span {
+  font-size: 12px;
+  color: var(--fg);
+  position: sticky;
+  left: calc(var(--name-width) + 10px);
+  padding: 0 10px;
+}
+.time-ticks > span {
+  text-align: center;
+  line-height: 33px;
+}
+.tick-weekend {
+  background: var(--weekend);
+}
+.tick-today {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+.timeline-content {
+  position: relative;
+}
+.calendar-grid,
+.timeline-links {
+  position: absolute;
+  inset: 0 0 0 var(--name-width);
+  pointer-events: none;
+}
+.calendar-grid {
+  background:
+    repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--day) - 1px),
+      var(--tick-line) calc(var(--day) - 1px) var(--day)
+    ),
+    repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--day) * 5),
+      var(--weekend) calc(var(--day) * 5) calc(var(--day) * 7)
+    );
+}
+.today-line {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--accent);
+  opacity: 0.75;
+}
+.timeline-links {
+  color: var(--timeline-ink);
+  z-index: 2;
+  max-width: none;
+}
+.link-hit {
+  cursor: pointer;
+}
+.link-hit:hover,
+.link-hit:focus-visible {
+  color: var(--accent);
+}
+.link-hit:hover path:last-child,
+.link-hit:focus-visible path:last-child {
+  stroke-width: 2.5;
+}
+.link-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.hidden-links {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hidden-links summary {
+  cursor: pointer;
+}
+.hidden-links ul {
+  max-height: 160px;
+  overflow: auto;
+}
+.hidden-links li button {
+  text-align: left;
+  min-height: 38px;
+}
+.endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 16px;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.endpoint small,
+.endpoint p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.endpoint h3 {
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+  margin-block: 4px;
+}
+.time-story {
+  height: var(--group-height);
+  background: color-mix(in srgb, var(--bg) 77%, transparent);
+}
+.time-story .time-name {
+  background: var(--bg);
+}
+.time-story .time-name svg,
+.time-name .risk-text {
+  flex: none;
+}
+.time-story strong,
+.timeline-title strong,
+.timeline-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.time-story strong,
+.timeline-title strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.time-story small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.summary-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+  gap: 2px;
+}
+.summary-name small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.time-epic .time-name {
+  background: var(--surface);
+}
+.time-epic .story-span {
+  border-width: 3px;
+  height: 10px;
+  border-color: var(--fg);
+}
+.timeline-mode {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.time-task .timeline-item {
+  line-height: 1.45;
+}
+.story-span {
+  position: absolute;
+  height: 8px;
+  border: 2px solid var(--timeline-ink);
+  border-bottom: none;
+  top: calc(50% - 3px);
+  border-radius: 2px 2px 0 0;
+}
+.time-lane {
+  position: relative;
+}
+.time-task {
+  height: var(--row-height);
+  --plan-color: var(--status);
+  --bar-fg: var(--status-ink);
+}
+.time-task:last-child {
+  border-bottom: 0;
+}
+.time-task:hover,
+.time-task[data-focused='true'] {
+  background: color-mix(in srgb, var(--accent-soft) 32%, transparent);
+}
+.time-task[data-focused='true'] .time-name,
+.time-task:hover .time-name {
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+}
+.time-task[data-changed='true'] .time-name {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.time-task .time-name {
+  padding: 0 6px 0 14px;
+  gap: 0;
+}
+.timeline-item {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  padding: 4px 0;
+  line-height: 1.5;
+}
+.timeline-item:hover .timeline-title strong,
+.time-edit:hover {
+  color: var(--accent);
+}
+.timeline-title {
+  gap: 7px;
+}
+.task-state-dot {
+  height: 7px;
+  width: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--plan-color);
+}
+.timeline-caption {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 14px;
+  gap: 6px;
+}
+.timeline-caption > span:first-child {
+  flex-shrink: 0;
+}
+.timeline-caption .assignee {
+  font-size: inherit;
+}
+.time-edit {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  width: 32px;
+  height: 36px;
+  flex: none;
+  border-radius: 6px;
+}
+.time-edit:hover {
+  background: var(--accent-soft);
+}
+.plan-bar {
+  position: absolute;
+  height: 24px;
+  top: calc(50% - 15px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+}
+.bar-body {
+  border-radius: 5px;
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--plan-color);
+  background: var(--status-soft);
+  color: var(--bar-fg);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 0;
+  padding: 0;
+}
+.plan-bar[data-manual='true'] .bar-body {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--plan-color) 28%, transparent) 6px 9px
+  );
+}
+.plan-bar[data-risk='true'] .bar-body {
+  outline: 2px solid color-mix(in srgb, var(--danger), transparent 18%);
+  outline-offset: 2px;
+}
+.bar-body[data-movable='true'],
+.bar-edge {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bar-body[data-movable='true'] {
+  cursor: grab;
+}
+.bar-body[data-movable='true']:active {
+  cursor: grabbing;
+}
+.bar-edge {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  height: 32px;
+  min-height: 0;
+  width: 24px;
+  border-radius: 5px;
+  top: -4px;
+  background: none;
+  cursor: ew-resize;
+}
+.bar-edge::after {
+  content: '';
+  width: 2px;
+  height: 12px;
+  background: var(--bar-fg);
+  border-radius: 1px;
+  opacity: 0.65;
+}
+.bar-edge:hover::after {
+  height: 18px;
+  opacity: 1;
+}
+.start-edge {
+  left: -6px;
+}
+.finish-edge {
+  right: -6px;
+}
+.time-lane button {
+  scroll-margin-left: calc(var(--name-width) + 10px);
+}
+.bar-body:focus-visible,
+.bar-edge:focus-visible {
+  outline: 2px solid var(--fg) !important;
+  outline-offset: 1px !important;
+}
+.baseline-bar,
+.key-baseline {
+  background: var(--bar-base);
+  height: 5px;
+  border-radius: 5px;
+}
+.baseline-bar {
+  position: absolute;
+  top: calc(50% + 16px);
+}
+.deadline-marker,
+.key-deadline {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: var(--danger);
+  border-radius: 1px;
+}
+.deadline-marker,
+.actual-marker {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+.deadline-marker {
+  top: calc(50% - 28px);
+  margin-left: -4.5px;
+}
+.actual-marker,
+.key-actual {
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--done);
+  color: var(--on-done);
+  width: 14px;
+  height: 14px;
+}
+.actual-marker {
+  top: calc(50% + 11px);
+  margin-left: -7px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.jump-to-task {
+  position: sticky;
+  left: calc(var(--name-width) + 12px);
+  top: auto;
+  margin: 12px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  height: 34px;
+  border-radius: 6px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 1px dashed var(--line);
+}
+.jump-to-task:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.timeline-legend {
+  gap: 8px 20px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+.timeline-legend > span {
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.timeline-legend i {
+  flex: none;
+}
+.key-plan {
+  width: 20px;
+  height: 10px;
+  border: 1px solid var(--todo);
+  background: var(--todo-soft);
+  border-radius: 3px;
+}
+.key-baseline {
+  width: 20px;
+}
+.key-weekend {
+  height: 13px;
+  width: 13px;
+  background: var(--weekend);
+  border: 1px solid var(--line);
+}
+.risk-list,
+.impact {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.risk-list summary,
+.impact summary {
+  cursor: pointer;
+  color: var(--accent);
+  min-height: 32px;
+  align-content: center;
+}
+.risk-list > div,
+.impact li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.impact ul {
+  max-height: 32dvh;
+  overflow: auto;
+}
+.impact small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.schedule-heading {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.schedule-heading p,
+.schedule-heading .row {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.schedule-form .link-rows li {
+  font-size: 13px;
+  padding-left: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.link-rows li > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.link-rows li > svg {
+  color: var(--muted);
+}
+.schedule-result {
+  padding: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.schedule-table td {
+  min-width: 165px;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+}
+.schedule-table .text-link {
+  white-space: normal;
+  text-align: left;
+}
+.schedule-table td small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+@media (max-width: 780px) {
+  .schedule-table td {
+    min-width: 0;
+    max-width: none;
+  }
+  .gantt-actions {
+    width: 100%;
+    justify-content: start;
+  }
+  .gantt-actions button,
+  .gantt-actions a {
+    padding: 7px 10px;
+  }
+  .gantt-filterbar .filter-row {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .gantt-filterbar .filter-select {
+    max-width: 100%;
+  }
+  .gantt-filterbar .segmented {
+    width: 100%;
+  }
+  .gantt-filterbar .segmented button {
+    flex: 1;
+  }
+  .timeline-scroll {
+    --name-width: clamp(143px, 41vw, 213px);
+    max-height: max(310px, 59dvh);
+  }
+  .time-name,
+  .time-task .time-name {
+    padding-inline: 7px 2px;
+    gap: 2px;
+  }
+  .time-name strong {
+    font-size: 12px;
+  }
+  .time-story small {
+    font-size: 12px;
+  }
+  .timeline-caption {
+    margin-left: 0;
+    font-size: 12px;
+  }
+  .timeline-title {
+    gap: 4px;
+  }
+  .time-header .time-name {
+    flex-wrap: wrap;
+    gap: 0;
+    align-content: center;
+  }
+  .time-header .text-link {
+    min-height: 30px;
+    padding-right: 8px;
+  }
+  .timeline-controls {
+    padding: 5px;
+    gap: 4px;
+  }
+  .timeline-controls .row {
+    gap: 0;
+  }
+  .timeline-controls .row button {
+    padding-inline: 6px;
+  }
+  .timeline-controls .segmented button {
+    padding-inline: 7px;
+  }
+  .timeline-legend {
+    padding: 12px;
+    gap: 8px 14px;
+  }
+  .time-edit {
+    width: 30px;
+  }
+  .schedule-summary {
+    gap: 2px 10px;
+    flex-wrap: wrap;
+  }
+  .jump-to-task {
+    margin: 10px 5px;
+    left: calc(var(--name-width) + 6px);
+  }
+  .gantt-project .filter-select {
+    font-size: 16px !important;
+  }
+}
+@media (pointer: coarse) {
+  .timeline-controls button,
+  .segmented button,
+  .time-edit,
+  .gantt-actions button,
+  .gantt-actions a,
+  .gantt-page select,
+  .schedule-summary button {
+    min-height: 44px;
+  }
+  .time-edit {
+    width: 44px;
+  }
+  .time-task .plan-bar button {
+    min-height: 0;
+  }
+}
+
+/* A one-day weekly bar is narrower than two handles. Keep the center
+   available for moving it and put its edge controls just outside. */
+.plan-bar[data-short='true'] .bar-body::before {
+  content: '';
+  position: absolute;
+  inset: -6px min(0px, calc(50% - 12px));
+}
+.plan-bar[data-short='true'] .bar-edge {
+  width: 24px;
+}
+.plan-bar[data-short='true'] .start-edge {
+  right: max(100%, calc(50% + 12px));
+  left: auto;
+}
+.plan-bar[data-short='true'] .finish-edge {
+  left: max(100%, calc(50% + 12px));
+  right: auto;
+}
+.plan-bar[data-short='true'] .bar-edge::after {
+  background: var(--plan-color);
+  opacity: 0.85;
+}
+/* Expand touch hit targets into the empty lane, keeping a separate center
+   target even when the weekly scale makes a one-day bar only 10px wide. */
+@media (pointer: coarse) {
+  .time-task .plan-bar .bar-body::before {
+    content: '';
+    position: absolute;
+    inset: -10px min(0px, calc(50% - 22px));
+  }
+  .time-task .plan-bar .bar-edge {
+    top: -10px;
+    width: 44px;
+    height: 44px;
+  }
+  .time-task .plan-bar .start-edge {
+    right: max(calc(100% - 28px), calc(50% + 22px));
+    left: auto;
+  }
+  .time-task .plan-bar .finish-edge {
+    left: max(calc(100% - 28px), calc(50% + 22px));
+    right: auto;
+  }
+  .time-task .plan-bar[data-narrow='true'] .bar-edge::after {
+    background: var(--plan-color);
+    opacity: 0.85;
+    box-shadow: 0 0 0 1px var(--surface);
+  }
+  .timeline-controls button,
+  .gantt-filterbar .segmented button,
+  .gantt-actions button,
+  .gantt-actions a,
+  .jump-to-task,
+  .schedule-summary button,
+  .time-header .text-link {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.gantt-filterbar .filter-disclosure {
+  display: none;
+}
+@media (max-width: 780px) {
+  .gantt-page .page-header {
+    margin-bottom: 12px;
+    gap: 12px;
+  }
+  .gantt-heading {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    width: 100%;
+  }
+  .gantt-project {
+    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+    margin-top: 0;
+  }
+  .gantt-project .filter-select {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .gantt-project .text-link {
+    font-size: 12px;
+    display: grid;
+    align-items: center;
+    min-height: 44px;
+  }
+  .gantt-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .gantt-actions a,
+  .gantt-actions button {
+    font-size: 12px;
+    gap: 5px;
+    padding-inline: 8px;
+    flex: 1;
+  }
+  .gantt-actions .reschedule-action,
+  .gantt-actions .new-chart-task {
+    flex: 0 0 44px;
+  }
+  .gantt-actions .reschedule-action span,
+  .gantt-actions .new-chart-task span {
+    display: none;
+  }
+  .gantt-filterbar .filter-disclosure {
+    display: inline-flex;
+    min-height: 44px;
+  }
+  .gantt-filterbar .filter-disclosure[aria-expanded='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .gantt-filterbar .segmented {
+    flex: 1;
+    width: auto;
+  }
+  .gantt-filterbar .segmented button {
+    white-space: nowrap;
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .gantt-filterbar .filter-row {
+    order: 3;
+  }
+  .gantt-filterbar .filter-row[data-open='false'] {
+    display: none;
+  }
+  .schedule-summary {
+    padding: 3px 0 7px;
+    min-height: 36px;
+    gap: 0 9px;
+  }
+  .gantt-page > .impact {
+    margin: 0 0 6px;
+  }
+  .timeline-controls {
+    gap: 0;
+  }
+  .time-header .time-name {
+    gap: 4px;
+  }
+  .time-header .text-link {
+    text-align: left;
+  }
+}
+@media (max-width: 520px) {
+  :lang(ja).gantt-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  :lang(ja).gantt-project {
+    flex-basis: 100%;
+  }
+  :lang(ja).gantt-project .text-link {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 374px) {
+  .gantt-page .gantt-actions > :not(.reschedule-action, .new-chart-task) > svg {
+    display: none;
+  }
+  .gantt-actions a,
+  .gantt-actions button {
+    padding-inline: 5px;
+  }
+  .gantt-filterbar .filter-disclosure {
+    padding: 0 8px;
+  }
+  .gantt-filterbar .segmented button svg {
+    display: none;
+  }
+  .timeline-controls .row {
+    flex: 1;
+  }
+  .timeline-controls .row button {
+    font-size: 12px;
+    width: auto;
+  }
+  .timeline-controls .segmented button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}

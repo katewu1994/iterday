@@ -35,14 +35,14 @@ export function useDashboardCounts(repo: Repository, storyIds: string[], today: 
     return {
       current,
       chart,
-      queries: [
-        ...current.flat(),
-        statusRange('done', week.start, week.end),
-        ...chart.flatMap((d) => d.queries),
-      ],
+      queries: [...current.flat(), statusRange('done', week.start, week.end)],
+      history: chart.flatMap((d) => d.queries),
     };
   }, [repo, key, today]);
-  const counts = useCounts(specification.queries);
+  const counts = useCounts(repo, specification.queries);
+  // Submit the headline counts before the fourteen independent chart
+  // requests. Slow or failed history must not hold the whole dashboard.
+  const history = useCounts(repo, specification.history, counts.ready || !!counts.error);
   const width = specification.current[0].length;
   const [todo, doing, done] = specification.current.map((_queries, index) =>
     counts.values.slice(index * width, (index + 1) * width).reduce((a, b) => a + b, 0),
@@ -52,12 +52,14 @@ export function useDashboardCounts(repo: Repository, storyIds: string[], today: 
   const chart = specification.chart.map(({ key }, index) => ({
     key,
     metrics: {
-      doing: counts.values[width * 3 + 1 + index * 2] ?? 0,
-      done: counts.values[width * 3 + 2 + index * 2] ?? 0,
+      doing: history.values[index * 2] ?? 0,
+      done: history.values[1 + index * 2] ?? 0,
     },
   }));
   return {
     ...counts,
+    chartReady: history.ready,
+    chartError: history.error,
     current: { todo, doing, done, total, ratio: total ? done / total : null },
     weekly,
     chart,

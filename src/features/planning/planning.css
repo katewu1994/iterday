@@ -1,0 +1,339 @@
+.planning-page {
+  min-width: 0;
+}
+.planning-page .page-header {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.planning-toolbar,
+.planning-toolbar label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+.planning-toolbar {
+  margin-bottom: 18px;
+  gap: 12px 20px;
+}
+.planning-toolbar .filter-select {
+  max-width: min(360px, 100%);
+}
+.planning-page .filter-select,
+.planning-page .field-input {
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.planning-page .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.planning-page h3,
+.planning-page p,
+.capture-summary,
+.baseline-progress {
+  overflow-wrap: anywhere;
+}
+.capture-summary {
+  padding: 14px;
+  margin-bottom: 18px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.capture-summary p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.version-list li a {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  padding: 16px 8px;
+  align-items: center;
+  gap: 8px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.version-list li a:hover {
+  background: var(--soft);
+}
+.version-list p,
+.version-meta p,
+.scope-metrics p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.version-list li a > div:last-of-type {
+  text-align: right;
+}
+.version-pair,
+.scope-metrics,
+.progress-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.version-pair .field {
+  margin-bottom: 8px;
+}
+.version-meta {
+  overflow-wrap: anywhere;
+}
+.version-meta p {
+  white-space: pre-wrap;
+}
+.scope-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+.scope-metrics > div {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+.scope-metrics strong {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.variance {
+  font-size: 12px;
+  display: inline-block;
+  min-width: 3ch;
+  text-align: end;
+  font-weight: 600;
+}
+.variance.muted {
+  font-weight: 400;
+}
+.variance.late {
+  color: var(--danger);
+}
+.variance.early {
+  color: var(--success);
+}
+.progress-snapshot,
+.comparison {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin: 18px 0 0;
+}
+.progress-snapshot > details > summary {
+  cursor: pointer;
+  display: list-item;
+  font-size: 13px;
+  color: var(--accent);
+  margin: 8px 0;
+}
+.progress-snapshot ul {
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.progress-grid {
+  margin: 12px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px clamp(15px, 5vw, 72px);
+}
+.progress-grid dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.progress-grid dd {
+  font-size: 26px;
+  font-weight: 600;
+}
+.baseline-progress {
+  margin-top: 20px;
+}
+.baseline-progress .panel-title {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 0;
+}
+.baseline-progress .panel-title + * {
+  margin-top: 16px;
+}
+.baseline-progress .field select,
+.baseline-progress .filter-select {
+  max-width: 100%;
+}
+.period-note {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.review-summary .baseline-progress {
+  margin-top: 0;
+}
+.comparison .section-toolbar {
+  margin: 0 0 8px;
+  flex-wrap: wrap;
+}
+.table-scroll {
+  position: relative;
+  max-height: 68dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  isolation: isolate;
+}
+.variance-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  min-width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.variance-table td,
+.variance-table th {
+  vertical-align: top;
+  background: var(--surface);
+  padding: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.variance-table th {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.variance-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--soft);
+}
+.variance-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 170px;
+  max-width: 280px;
+  border-right: 1px solid var(--line);
+}
+.variance-table thead th:first-child {
+  z-index: 3;
+}
+.variance-table small {
+  font-size: 12px;
+}
+.variance-table th > small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.variance-table th .badge {
+  margin-top: 6px;
+}
+.variance-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.variance-table tbody tr:hover > * {
+  background: var(--soft);
+}
+.comparison-dates > small {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.comparison .checkbox-label {
+  min-height: 32px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .comparison .checkbox-label,
+  .progress-snapshot > details > summary,
+  .planning-page .text-link,
+  .planning-page select {
+    min-height: 44px;
+  }
+}
+.comparison-dates > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+}
+.comparison-dates > div > small {
+  width: 35px;
+  color: var(--muted);
+}
+.comparison-dates .variance {
+  margin-left: auto;
+}
+
+@media (max-width: 780px) {
+  .version-list li a {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .version-list li a > div:last-of-type {
+    text-align: left;
+  }
+  .version-list li svg {
+    grid-row: 1/3;
+    grid-column: 2;
+  }
+  .planning-page .form-grid,
+  .version-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .planning-toolbar label {
+    width: 100%;
+  }
+  .planning-toolbar .filter-select {
+    max-width: 100%;
+    flex: 1;
+  }
+  .planning-page .row {
+    gap: 8px;
+  }
+  .table-scroll {
+    border: 0;
+    border-radius: 0;
+    max-height: none;
+  }
+  .variance-table,
+  .variance-table tbody,
+  .variance-table tr,
+  .variance-table td,
+  .variance-table th {
+    display: block;
+  }
+  .variance-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .variance-table tbody tr {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+  .variance-table tbody tr th:first-child {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    border-right: none;
+    background: var(--soft);
+    border-radius: 7px 7px 0 0;
+  }
+  .variance-table tbody td {
+    border-bottom: 0;
+    padding: 10px 14px;
+  }
+  .variance-table tbody tr:last-child > th {
+    border-bottom: 1px solid var(--line);
+  }
+  .variance-table td::before {
+    content: attr(data-heading);
+    display: block;
+    font-weight: 600;
+    font-size: 12px;
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+  }
+}

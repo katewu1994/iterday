@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Query } from 'firebase/firestore';
 import { PagedSubscription, type PageState } from './paged-subscription';
-import { onDataChanged, records, watchQuery } from './query-client';
+import { records, watchQuery } from './query-client';
 
 const empty = { items: [], ready: false, loading: true, hasMore: false, error: null };
 export function usePagedQueries<T extends { id: string }>(
+  scope: object,
   queries: Query[],
   compare: (a: T, b: T) => number,
   pageSize?: number,
+  itemKey?: (item: T) => string,
+  cursorKey?: (item: T) => string | number | null,
 ) {
   const [state, setState] = useState<{ queries: Query[]; value: PageState<T> }>({
     queries,
@@ -20,15 +23,15 @@ export function usePagedQueries<T extends { id: string }>(
       compare,
       (value) => setState({ queries, value }),
       pageSize,
+      itemKey,
+      cursorKey,
     );
     controller.current = subscription;
     subscription.start();
-    const stop = onDataChanged(subscription.refresh);
-    return () => {
-      stop();
-      subscription.close();
-    };
-  }, [queries, compare, pageSize]);
+    // Firestore listeners deliver the committed local changes as well.
+    // Aggregates refresh separately and never tear down these live pages.
+    return () => subscription.close();
+  }, [scope, queries, compare, pageSize, itemKey, cursorKey]);
   return {
     ...(state.queries === queries ? state.value : (empty as PageState<T>)),
     loadMore: () => controller.current?.loadMore(),

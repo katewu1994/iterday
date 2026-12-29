@@ -26,7 +26,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   await env.clearFirestore();
   repo = new Repository(
-    env.authenticatedContext('demo-owner').firestore() as unknown as Firestore,
+    env
+      .authenticatedContext('demo-owner', {
+        firebase: { sign_in_provider: 'google.com', identities: {} },
+      })
+      .firestore() as unknown as Firestore,
     'demo-owner',
   );
 });
@@ -178,7 +182,11 @@ describe('editing task fields and status atomically', () => {
   it('allows only one competing edit and keeps the winning fields and status time consistent', async () => {
     const { task } = await hierarchy(repo);
     const second = new Repository(
-      env.authenticatedContext('demo-owner').firestore() as unknown as Firestore,
+      env
+        .authenticatedContext('demo-owner', {
+          firebase: { sign_in_provider: 'google.com', identities: {} },
+        })
+        .firestore() as unknown as Firestore,
       'demo-owner',
     );
     const outcomes = await Promise.allSettled([

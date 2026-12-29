@@ -1,351 +1,319 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useT } from '@/i18n/language';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Paper from '@mui/material/Paper';
-import {
-  faArrowRight,
-  faArrowsRotate,
-  faBullseye,
-  faCalendarDay,
-  faChartColumn,
-  faChartPie,
-  faCheckDouble,
-  faChevronRight,
-  faCircleHalfStroke,
-  faLayerGroup,
-  faPenToSquare,
-  faPlus,
-} from '@fortawesome/free-solid-svg-icons';
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import { Icon } from '@/components/icon';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { BaselineProgress } from '@/features/planning/comparison';
+import { useSpace } from '@/data/space-context';
+import { Assignee } from '@/features/workspaces/assignment';
 import { useWorkspace } from '@/data/workspace-context';
 import { useToday } from '@/lib/use-today';
 import { useDashboardCounts } from '@/data/dashboard-queries';
-import { useTaskPages, useRelatedWorkspace } from '@/data/use-task-queries';
-import { usePagedQueries } from '@/data/use-query-data';
-import { dueTaskQueries } from '@/data/queries';
+import { useTaskPages, useDuePages } from '@/data/use-task-queries';
 import { QueryFeedback } from '@/components/query-feedback';
 import { ProjectProgress } from './project-progress';
-import { displayDate, shiftDate } from '@/domain/dates';
+import { displayDate, shiftDate, TIME_ZONE } from '@/domain/dates';
 import { isCalendarDate } from '@/domain/validation';
 import { activeStoryCount } from '@/domain/metrics';
 import { taskParents, visibleStories } from '@/domain/selectors';
+import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorMessage, Loading } from '@/components/feedback';
 import { EntityEditor, type EditorTarget } from '@/features/projects/entity-editor';
-import type { Task } from '@/domain/types';
+import { TaskStatusSelect } from '@/components/task-status-select';
+import { useToast } from '@/components/toast';
+import { DueBadge } from '@/components/due-badge';
+import { statusLabels, taskStatuses, type Task } from '@/domain/types';
 
-function PanelTitle({
-  icon,
-  title,
-  children,
-}: {
-  icon: IconDefinition;
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="panel-title">
-      <h2>
-        <Icon icon={icon} className="panel-icon" />
-        {title}
-      </h2>
-      {children}
-    </div>
-  );
-}
-function Kpi({
-  icon,
-  label,
-  value,
-  note,
-}: {
-  icon: IconDefinition;
-  label: string;
-  value: ReactNode;
-  note: ReactNode;
-}) {
-  return (
-    <Paper variant="outlined" className="kpi">
-      <span className="kpi-label">
-        <span className="kpi-icon">
-          <Icon icon={icon} />
-        </span>
-        {label}
-      </span>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </Paper>
-  );
-}
-const compareDue = (a: Task, b: Task) =>
-  (a.dueDate ?? '').localeCompare(b.dueDate ?? '') || a.id.localeCompare(b.id);
 export default function DashboardPage() {
-  const { data: catalog, repo } = useWorkspace();
-  const related = useRelatedWorkspace(repo, catalog, []);
-  const { data } = related;
+  const t = useT();
+  const { data, repo } = useWorkspace();
+  const { permissions } = useSpace();
   const today = useToday();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const toast = useToast();
   const [projectsShown, setProjectsShown] = useState(5);
   const stories = visibleStories(data);
   const ids = stories.map((s) => s.id);
   const stats = useDashboardCounts(repo, ids, today);
   const { current, weekly, chart } = stats;
-  const doingPage = useTaskPages(repo, ids, 'doing');
-  const dueKey = JSON.stringify([...ids].sort());
-  const dueQueries = useMemo(
-    () => dueTaskQueries(repo, JSON.parse(dueKey) as string[], shiftDate(today, 7)),
-    [repo, dueKey, today],
-  );
-  const duePage = usePagedQueries<Task>(dueQueries, compareDue);
+  const doingPage = useTaskPages(repo, ids, 'doing', 'all', true);
+  const duePage = useDuePages(repo, ids, shiftDate(today, 7));
   const doing = doingPage.items,
-    due = duePage.items.filter((task) => isCalendarDate(task.dueDate));
+    dated = duePage.items.filter((task) => isCalendarDate(task.dueDate)),
+    // A Task in focus already shows its due date above.
+    due = dated.filter((task) => !doing.some(({ id }) => id === task.id));
   const activeStories = activeStoryCount(data);
   const max = Math.max(1, ...chart.map((d) => d.metrics.done + d.metrics.doing));
   function taskRow(task: Task) {
     const { story, epic } = taskParents(task, data);
     return (
-      <button
-        className="focus-task"
-        key={task.id}
-        onClick={() => setEditor({ kind: 'task', entity: task })}
-      >
-        <Icon icon={faCircleHalfStroke} className="focus-task-icon" />
-        <span>
+      <div className="focus-task" key={task.id}>
+        <TaskStatusSelect
+          task={task}
+          onError={setMoveError}
+          onMoved={(status) => {
+            toast.show(t('Moved to {status}.', { status: t.label(statusLabels[status]) }));
+            stats.refresh();
+          }}
+        />
+        <button
+          type="button"
+          className="focus-task-open"
+          onClick={() => setEditor({ kind: 'task', entity: task })}
+        >
           <strong>{task.title}</strong>
+          <Assignee uid={task.assigneeUid} />
           <small>
-            {epic?.title} <span> / </span> {story?.title}
+            {epic?.title} / {story?.title}
           </small>
-        </span>
-        {task.dueDate && (
-          <Chip
-            color={isCalendarDate(task.dueDate) && task.dueDate < today ? 'error' : 'default'}
-            label={
-              !isCalendarDate(task.dueDate)
-                ? 'Invalid date'
-                : task.dueDate < today
-                  ? 'Overdue'
-                  : task.dueDate === today
-                    ? 'Today'
-                    : displayDate(task.dueDate, 'MMM d')
-            }
-          />
-        )}
-        <Icon icon={faChevronRight} className="focus-task-arrow" />
-      </button>
+        </button>
+        <DueBadge task={task} today={today} />
+      </div>
     );
   }
   return (
     <>
       <header className="page-header">
         <div>
-          <p className="eyebrow">{displayDate(today, 'EEEE, MMMM d').toUpperCase()} · JST</p>
-          <h1>Overview</h1>
+          <p className="eyebrow">{displayDate(today, 'EEEE, MMMM d', t.lang)}</p>
+          <h1>{t('Overview')}</h1>
         </div>
-        <Button
-          startIcon={<Icon icon={faPlus} />}
-          onClick={() =>
-            setEditor({
-              kind: stories.length ? 'task' : 'epic',
-              parentId: stories.length === 1 ? stories[0].id : undefined,
-            })
-          }
-        >
-          {stories.length ? 'New Task' : 'New Epic'}
-        </Button>
+        <div className="header-actions">
+          <span className="muted" role="status">
+            {stats.loading ? t('Updating totals…') : !stats.updatedAt && t('Totals unavailable')}
+          </span>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t('Refresh totals')}
+            title={
+              stats.updatedAt
+                ? t('Totals updated {time}', {
+                    time: stats.updatedAt.toLocaleTimeString(t.lang === 'ja' ? 'ja-JP' : 'en-US', {
+                      timeZone: TIME_ZONE,
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    }),
+                  })
+                : t('Refresh totals')
+            }
+            onClick={stats.refresh}
+            disabled={stats.loading}
+          >
+            <RefreshCw />
+          </Button>
+          {permissions.edit && (
+            <Button
+              onClick={() =>
+                setEditor({
+                  kind: stories.length ? 'task' : 'epic',
+                  parentId: stories.length === 1 ? stories[0].id : undefined,
+                })
+              }
+            >
+              <Plus />
+              {stories.length ? t('New Task') : t('New Epic')}
+            </Button>
+          )}
+        </div>
       </header>
-      <div className="section-toolbar">
-        <span className="muted" role="status">
-          {stats.loading
-            ? 'Updating totals…'
-            : stats.updatedAt
-              ? `Totals updated ${stats.updatedAt.toLocaleTimeString()}`
-              : 'Totals unavailable'}
-        </span>
-        <Button
-          size="small"
-          variant="text"
-          startIcon={<Icon icon={faArrowsRotate} spin={stats.loading} />}
-          onClick={stats.refresh}
-          disabled={stats.loading}
-        >
-          Refresh totals
-        </Button>
-      </div>
-      {(stats.error || related.error) && (
-        <ErrorMessage>{stats.error ?? related.error}</ErrorMessage>
+      {stats.error && <ErrorMessage>{stats.error}</ErrorMessage>}
+      {moveError && <ErrorMessage>{moveError}</ErrorMessage>}
+      {toast.element}
+      {data.epics.length > 0 && (
+        <section className="status-band" aria-label={t('Tasks by status')}>
+          {taskStatuses.map((status) => (
+            <Link
+              className="status-segment"
+              data-status={status}
+              key={status}
+              to={(repo.base ?? '') + '/board?status=' + status}
+              style={{ flexGrow: stats.ready && current.total ? current[status] : 1 }}
+            >
+              <span>{t.label(statusLabels[status])}</span>
+              <strong>{stats.ready ? current[status] : '—'}</strong>
+            </Link>
+          ))}
+        </section>
       )}
       <div className="kpi-grid">
-        <Kpi
-          icon={faLayerGroup}
-          label="Active Stories"
-          value={related.ready ? activeStories : '—'}
-          note="Across active Epics"
-        />
-        <Kpi
-          icon={faCircleHalfStroke}
-          label="In progress"
-          value={stats.ready ? current.doing : '—'}
-          note={`${stats.ready ? current.todo : '—'} tasks ready to start`}
-        />
-        <Kpi
-          icon={faCheckDouble}
-          label="Latest Done this week"
-          value={stats.ready ? weekly.done : '—'}
-          note="Each Task’s latest Done time"
-        />
-        <Kpi
-          icon={faChartPie}
-          label="Task completion ratio"
-          value={
-            !stats.ready
+        <div
+          className="kpi"
+          title={
+            stats.ready
+              ? t('{done} Done / {total} visible tasks', {
+                  done: current.done,
+                  total: current.total,
+                })
+              : undefined
+          }
+        >
+          <strong>
+            {!stats.ready
               ? '—'
               : current.ratio === null
-                ? 'N/A'
-                : `${Math.round(current.ratio * 100)}%`
-          }
-          note={`${stats.ready ? current.done : '—'} Done / ${stats.ready ? current.total : '—'} visible tasks`}
-        />
+                ? t('N/A')
+                : `${Math.round(current.ratio * 100)}%`}
+          </strong>
+          <span className="kpi-label">{t('Task completion ratio')}</span>
+        </div>
+        <div className="kpi">
+          <strong>{stats.ready ? weekly.done : '—'}</strong>
+          <span className="kpi-label">{t('Latest Done this week')}</span>
+        </div>
+        <div className="kpi">
+          <strong>{activeStories}</strong>
+          <span className="kpi-label">{t('Active Stories')}</span>
+        </div>
       </div>
-      {!catalog.epics.length && (
-        <Paper variant="outlined" className="panel onboarding">
+      {!data.epics.length && (
+        <div className="panel onboarding">
           <EmptyState
-            title="No projects yet"
+            title={t('No projects yet')}
             action={
-              <Button component={Link} to="/projects" endIcon={<Icon icon={faArrowRight} />}>
-                Create your first project
-              </Button>
+              permissions.edit && (
+                <Button asChild>
+                  <Link to={(repo.base ?? '') + '/projects'}>
+                    {t('Create your first project')}
+                    <ArrowRight />
+                  </Link>
+                </Button>
+              )
             }
           >
-            Create an Epic, then add Stories and Tasks.
+            {permissions.edit
+              ? t('Create an Epic, then add Stories and Tasks.')
+              : t('No active projects in this team.')}
           </EmptyState>
-        </Paper>
+        </div>
       )}
       <div className="dashboard-grid">
-        <Paper component="section" variant="outlined" className="panel focus-panel">
-          <PanelTitle icon={faBullseye} title="In focus">
-            <Link to="/board" className="text-link">
-              Open board <Icon icon={faArrowRight} />
-            </Link>
-          </PanelTitle>
-          <p className="panel-subtitle">The tasks you’re working on right now.</p>
-          {!doingPage.ready || doingPage.error ? null : doing.length ? (
-            <div>{doing.map(taskRow)}</div>
-          ) : (
-            <div className="quiet-empty">
-              <Icon icon={faBullseye} className="quiet-empty-icon" />
-              <p>Nothing in progress right now.</p>
-              <Link to="/board" className="text-link">
-                Choose a next step <Icon icon={faArrowRight} />
+        <div>
+          <section className="panel focus-panel">
+            <div className="panel-title">
+              <h2>{t('In focus')}</h2>
+              <Link to={(repo.base ?? '') + '/board'} className="text-link">
+                {t('Open board')}
               </Link>
             </div>
-          )}
-          <QueryFeedback {...doingPage} />
-        </Paper>
-        <Paper component="section" variant="outlined" className="panel">
-          <PanelTitle icon={faChartColumn} title="The last 7 days">
-            <Chip label="Latest status times" />
-          </PanelTitle>
-          {!stats.ready ? (
-            <Loading label="Loading status totals…" />
-          ) : (
-            <>
-              <div
-                className="activity-chart"
-                role="img"
-                aria-label={chart
-                  .map(
-                    (d) =>
-                      `${d.key}: ${d.metrics.done} latest Done, ${d.metrics.doing} latest Doing`,
-                  )
-                  .join('; ')}
-              >
-                {chart.map((d) => (
-                  <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
-                    <div className="bar-track">
-                      <div
-                        className="bar-doing"
-                        style={{ height: `${(d.metrics.doing / max) * 100}%` }}
-                      />
-                      <div
-                        className="bar-done"
-                        style={{ height: `${(d.metrics.done / max) * 100}%` }}
-                      />
+            {!doingPage.ready || doingPage.error ? null : doing.length ? (
+              <div>{doing.map(taskRow)}</div>
+            ) : (
+              <div className="quiet-empty">
+                <p>{t('Nothing in progress right now.')}</p>
+                <Link to={(repo.base ?? '') + '/board'} className="text-link">
+                  {t('Choose a next step')} <ArrowRight size={13} />
+                </Link>
+              </div>
+            )}
+            <QueryFeedback {...doingPage} />
+          </section>
+          <section className="panel">
+            <div className="panel-title">
+              <h2>{t('Coming up')}</h2>
+            </div>
+            {duePage.ready &&
+              !duePage.error &&
+              (due.length ? (
+                due.map(taskRow)
+              ) : (
+                <p className="small-empty">
+                  {dated.length ? t('Nothing else is due soon.') : t('No upcoming due dates.')}
+                </p>
+              ))}
+            <QueryFeedback {...duePage} />
+          </section>
+        </div>
+        <div>
+          <section className="panel">
+            <div className="panel-title">
+              <h2>{t('The last 7 days')}</h2>
+            </div>
+            {stats.chartError && <ErrorMessage>{stats.chartError}</ErrorMessage>}
+            {!stats.chartReady ? (
+              stats.chartError ? null : (
+                <Loading label={t('Loading status totals…')} />
+              )
+            ) : (
+              <>
+                <div
+                  className="activity-chart"
+                  role="img"
+                  aria-label={chart
+                    .map((d) =>
+                      t('{date}: {done} latest Done, {doing} latest Doing', {
+                        date: d.key,
+                        done: d.metrics.done,
+                        doing: d.metrics.doing,
+                      }),
+                    )
+                    .join('; ')}
+                >
+                  {chart.map((d) => (
+                    <div className={`chart-day ${d.key === today ? 'today' : ''}`} key={d.key}>
+                      <div className="bar-track">
+                        <div
+                          className="bar-doing"
+                          style={{ height: `${(d.metrics.doing / max) * 100}%` }}
+                        />
+                        <div
+                          className="bar-done"
+                          style={{ height: `${(d.metrics.done / max) * 100}%` }}
+                        />
+                      </div>
+                      <span>{displayDate(d.key, 'EEE', t.lang)}</span>
+                      <small>{d.metrics.done + d.metrics.doing || ''}</small>
                     </div>
-                    <span>{displayDate(d.key, 'EEE')}</span>
-                    <small>{d.metrics.done + d.metrics.doing}</small>
-                  </div>
-                ))}
-              </div>
-              <div className="chart-legend">
-                <span>
-                  <i className="legend-done" />
-                  Latest Done
-                </span>
-                <span>
-                  <i className="legend-doing" />
-                  Latest Doing
-                </span>
-              </div>
-              <p className="chart-note">
-                One latest time per Task and status, including archived Tasks.
-              </p>
-            </>
-          )}
-        </Paper>
+                  ))}
+                </div>
+                <div className="chart-legend">
+                  <span>
+                    <i className="legend-done" />
+                    {t('Latest Done')}
+                  </span>
+                  <span>
+                    <i className="legend-doing" />
+                    {t('Latest Doing')}
+                  </span>
+                </div>
+              </>
+            )}
+          </section>
+          <section className="panel reflect-card">
+            <h2>{t('Daily review')}</h2>
+            <Button variant="outline" asChild>
+              <Link to={(repo.base ?? '') + '/reviews/daily'}>
+                {t('Write a daily review')} <ArrowRight />
+              </Link>
+            </Button>
+          </section>
+          <section className="panel project-progress">
+            <div className="panel-title">
+              <h2>{t('Project progress')}</h2>
+              <Link to={(repo.base ?? '') + '/projects'} className="text-link">
+                {t('All projects')}
+              </Link>
+            </div>
+            {!stats.ready && !stats.error && data.epics.length > 0 && (
+              <Loading label={t('Loading project totals…')} />
+            )}
+            {(stats.ready || stats.error) &&
+              data.epics
+                .filter((e) => e.status === 'active')
+                .slice(0, projectsShown)
+                .map((epic) => <ProjectProgress key={epic.id} epic={epic} stories={stories} />)}
+            {data.epics.filter((e) => e.status === 'active').length > projectsShown && (
+              <Button variant="outline" onClick={() => setProjectsShown((n) => n + 5)}>
+                {t('More projects')}
+              </Button>
+            )}
+            {!data.epics.some((epic) => epic.status === 'active') && (
+              <p className="small-empty">{t('No projects to show.')}</p>
+            )}
+          </section>
+        </div>
       </div>
-      <div className="dashboard-grid secondary-grid">
-        <Paper component="section" variant="outlined" className="panel">
-          <PanelTitle icon={faCalendarDay} title="Coming up" />
-          <p className="panel-subtitle">Overdue and due within the next 7 days.</p>
-          {duePage.ready &&
-            !duePage.error &&
-            (due.length ? due.map(taskRow) : <p className="small-empty">No upcoming due dates.</p>)}
-          <QueryFeedback {...duePage} />
-        </Paper>
-        <Paper component="section" variant="outlined" className="panel reflect-card">
-          <span className="reflect-icon">
-            <Icon icon={faPenToSquare} />
-          </span>
-          <div>
-            <h2>Daily review</h2>
-          </div>
-          <Button
-            variant="outlined"
-            component={Link}
-            to="/reviews/daily"
-            endIcon={<Icon icon={faArrowRight} />}
-          >
-            Write a daily review
-          </Button>
-        </Paper>
-      </div>
-      <Paper component="section" variant="outlined" className="panel project-progress">
-        <PanelTitle icon={faLayerGroup} title="Project progress">
-          <Link to="/projects" className="text-link">
-            All projects <Icon icon={faArrowRight} />
-          </Link>
-        </PanelTitle>
-        <p className="panel-subtitle">Current visible task counts, grouped by Epic and Story.</p>
-        {data.epics
-          .filter((e) => e.status === 'active')
-          .slice(0, projectsShown)
-          .map((epic) => (
-            <ProjectProgress key={epic.id} epic={epic} stories={stories} />
-          ))}
-        {data.epics.filter((e) => e.status === 'active').length > projectsShown && (
-          <Button
-            variant="outlined"
-            startIcon={<Icon icon={faPlus} />}
-            onClick={() => setProjectsShown((n) => n + 5)}
-          >
-            More projects
-          </Button>
-        )}
-        {!data.epics.some((epic) => epic.status === 'active') && (
-          <p className="small-empty">No projects to show.</p>
-        )}
-      </Paper>
+      <BaselineProgress through={today} />
       {editor && <EntityEditor target={editor} onClose={() => setEditor(null)} />}
     </>
   );
