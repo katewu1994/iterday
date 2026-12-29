@@ -29,6 +29,9 @@ export async function verifyHosting(baseUrl, expectedHtml, request = fetch) {
     const response = await request(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
     if (!response.ok || (await response.text()).trim() !== expectedHtml.trim())
       throw new Error(`Hosting verification failed for ${path}: the deployed build differs.`);
+    // A cached page keeps running the previous release until it expires.
+    if (response.headers.get('cache-control') !== 'no-cache')
+      throw new Error(`Hosting verification failed for ${path}: browsers may keep an old page.`);
   }
 }
 

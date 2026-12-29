@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { verifyHosting } from '../../scripts/verify-hosting.mjs';
 
 const html = '<!doctype html><div id="root"></div><script src="/assets/app-hash.js"></script>';
-const response = (body = html, ok = true) => ({ ok, text: async () => body });
+const response = (body = html, ok = true, cache = 'no-cache') => ({
+  ok,
+  headers: new Headers({ 'cache-control': cache }),
+  text: async () => body,
+});
 
 describe('published build verification', () => {
   it('checks the built page at the root and nested SPA routes', async () => {
@@ -33,6 +37,12 @@ describe('published build verification', () => {
     const request = vi.fn().mockResolvedValue(response(html.replace('app-hash', 'old-build')));
     await expect(verifyHosting('https://hosting.example.test', html, request)).rejects.toThrow(
       'deployed build differs',
+    );
+  });
+  it('rejects a page that browsers may keep after the next release', async () => {
+    const request = vi.fn().mockResolvedValue(response(html, true, 'max-age=3600'));
+    await expect(verifyHosting('https://hosting.example.test', html, request)).rejects.toThrow(
+      'old page',
     );
   });
   it('rejects broken nested routes rather than treating the home page as sufficient', async () => {

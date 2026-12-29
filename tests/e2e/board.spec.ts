@@ -3,13 +3,23 @@ import { archiveEpicWithOpenWork, client, list, read, resetData } from '../integ
 import type { Task } from '../../src/domain/types';
 import { compareOrder } from '../../src/domain/selectors';
 async function dragTaskTo(page: Page, title: string, destination: Locator) {
-  const source = await page.getByRole('button', { name: title, exact: true }).boundingBox();
+  // Hover retries if React replaces the card. boundingBox() alone returns null then.
+  await page.getByRole('button', { name: title, exact: true }).hover();
   const target = await destination.boundingBox();
-  if (!source || !target) throw new Error('Missing drag surface');
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  if (!target) throw new Error('Missing drag surface');
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 20 });
   await page.mouse.up();
+}
+// Each status column has its own query, so the old card can still be on screen
+// when the message appears. Wait until only the moved card is left.
+async function expectMoved(page: Page, title: string, status: 'Doing' | 'Done') {
+  await expect(page.getByText(`Moved to ${status}.`, { exact: true })).toBeVisible();
+  const card = { name: title, exact: true };
+  await expect(page.getByRole('article', card)).toHaveCount(1);
+  await expect(
+    page.getByRole('region', { name: `${status} column`, exact: true }).getByRole('article', card),
+  ).toBeVisible();
 }
 test('global filtered order, status changes, refresh and pointer drag', async ({ page }, info) => {
   await resetData();
@@ -50,20 +60,19 @@ test('global filtered order, status changes, refresh and pointer drag', async ({
         ? page.getByRole('tab', { name: new RegExp(`^${status} `) })
         : page.getByRole('region', { name: `${status} column`, exact: true });
     await dragTaskTo(page, 'A2', destination('Done'));
-    await expect(page.getByText('Moved to Done.', { exact: true })).toBeVisible();
+    await expectMoved(page, 'A2', 'Done');
     expect((await read<Task>(c.db, 'tasks', a2)).completedAt).not.toBeNull();
     await dragTaskTo(page, 'A2', destination('Doing'));
-    await expect(page.getByText('Moved to Doing.', { exact: true })).toBeVisible();
+    await expectMoved(page, 'A2', 'Doing');
     expect((await read<Task>(c.db, 'tasks', a2)).completedAt).toBeNull();
     await dragTaskTo(page, 'A2', destination('Done'));
-    await expect(page.getByText('Moved to Done.', { exact: true })).toBeVisible();
+    await expectMoved(page, 'A2', 'Done');
     if (info.project.name === 'desktop') {
-      const title = await page.getByRole('button', { name: 'A1', exact: true }).boundingBox();
       const column = await page
         .getByRole('region', { name: 'Doing column', exact: true })
         .boundingBox();
-      if (!title || !column) throw new Error('Missing drag surface');
-      await page.mouse.move(title.x + title.width / 2, title.y + title.height / 2);
+      if (!column) throw new Error('Missing drag surface');
+      await page.getByRole('button', { name: 'A1', exact: true }).hover();
       await page.mouse.down();
       await page.mouse.move(column.x + column.width / 2, column.y + 160, { steps: 15 });
       await page.mouse.up();
