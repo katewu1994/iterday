@@ -21,18 +21,18 @@ export interface PageState<T> {
 }
 interface Source<T> {
   pages: T[][];
+  stops: Unsubscribe[];
   cursor?: QueryDocumentSnapshot<DocumentData>;
   more: boolean;
   loading: boolean;
   ready: boolean;
 }
 
-// Every source uses document cursors. A committed change invalidates subsequent
-// cursors, so reload the first page instead of silently leaving gaps/duplicates.
+// A live page is authoritative. Keep its listener and all other sources alive
+// on edits. Only later pages reached through a changed cursor are obsolete.
 export class PagedSubscription<T extends { id: string }> {
   private active = true;
   private generation = 0;
-  private stops: Unsubscribe[] = [];
   private sources: Source<T>[] = [];
   private error: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,6 +41,10 @@ export class PagedSubscription<T extends { id: string }> {
     private compare: (a: T, b: T) => number,
     private publish: (state: PageState<T>) => void,
     private pageSize = PAGE_SIZE,
+    private itemKey: (item: T) => string = (item) => item.id,
+    // Only specify this when the source's entire mutable order key is
+    // known. For every other query, any cursor document change invalidates.
+    private cursorKey?: (item: T) => string | number | null,
   ) {}
   start() {
     this.refresh();
@@ -50,10 +54,11 @@ export class PagedSubscription<T extends { id: string }> {
     this.generation++;
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.stops.splice(0).forEach((stop) => stop());
+    this.sources.forEach((source) => source.stops.splice(0).forEach((stop) => stop()));
     this.error = null;
     this.sources = this.queries.map(() => ({
       pages: [],
+      stops: [],
       more: false,
       loading: true,
       ready: false,
@@ -62,6 +67,7 @@ export class PagedSubscription<T extends { id: string }> {
     this.queries.forEach((_q, index) => this.subscribe(index));
   };
   loadMore = () => {
+    if (!this.active) return;
     this.sources.forEach((source, index) => {
       if (source.more && !source.loading) this.subscribe(index);
     });
@@ -70,7 +76,7 @@ export class PagedSubscription<T extends { id: string }> {
     this.active = false;
     this.generation++;
     clearTimeout(this.timer);
-    this.stops.splice(0).forEach((stop) => stop());
+    this.sources.forEach((source) => source.stops.splice(0).forEach((stop) => stop()));
   }
   private emit() {
     const loading = this.sources.some((source) => source.loading);
@@ -89,7 +95,7 @@ export class PagedSubscription<T extends { id: string }> {
     }
     const items = new Map<string, T>();
     this.sources.forEach((source) =>
-      source.pages.flat().forEach((item) => items.set(item.id, item)),
+      source.pages.flat().forEach((item) => items.set(this.itemKey(item), item)),
     );
     this.publish({
       items: [...items.values()].sort(this.compare),
@@ -106,38 +112,58 @@ export class PagedSubscription<T extends { id: string }> {
     this.emit();
     const page = source.pages.length;
     let previous: QuerySnapshot | undefined;
-    this.stops.push(
-      watchQuery(
-        query(
-          this.queries[index],
-          ...(source.cursor ? [startAfter(source.cursor)] : []),
-          limit(this.pageSize + 1),
-        ),
-        (snapshot) => {
-          if (!this.active || generation !== this.generation) return;
-          if (previous) {
-            // Compare committed snapshots: pending-write callbacks were intentionally
-            // ignored, so a later metadata-only commit can still contain changed data.
-            if (!snapshotEqual(previous, snapshot)) this.refresh();
-            return;
-          }
-          previous = snapshot;
-          if (this.error === 'Loading took too long. Check your connection and retry.')
-            this.error = null;
-          source.pages[page] = records<T>(snapshot).slice(0, this.pageSize);
-          source.cursor = snapshot.docs[this.pageSize - 1] ?? snapshot.docs.at(-1);
-          source.more = snapshot.size > this.pageSize;
-          source.ready = true;
-          source.loading = false;
-          this.emit();
-        },
-        (error) => {
-          if (!this.active || generation !== this.generation) return;
-          this.error = error.message;
-          source.loading = false;
-          this.emit();
-        },
+    // A boundary can move while a following page is still loading. Its old
+    // callbacks must not populate a replacement subscription at the same index.
+    const obsolete = () =>
+      !this.active || generation !== this.generation || source.stops[page] !== stop;
+    const stop = watchQuery(
+      query(
+        this.queries[index],
+        ...(source.cursor ? [startAfter(source.cursor)] : []),
+        limit(this.pageSize + 1),
       ),
+      (snapshot) => {
+        if (obsolete() || (previous && snapshotEqual(previous, snapshot))) return;
+        const cursor = snapshot.docs[this.pageSize - 1];
+        const prior = previous?.docs[this.pageSize - 1];
+        previous = snapshot;
+        const rows = records<T>(snapshot).slice(0, this.pageSize);
+        const last = this.pageSize - 1;
+        // Compare the path (including collection-group parents) and ordering
+        // key. Changing a title on row 25 should not discard row 26.
+        if (
+          source.stops.length > page + 1 &&
+          (snapshot.size <= this.pageSize ||
+            !prior ||
+            !cursor ||
+            prior.ref.path !== cursor.ref.path ||
+            (this.cursorKey
+              ? this.cursorKey(source.pages[page][last]) !== this.cursorKey(rows[last])
+              : !snapshotEqual(prior, cursor)))
+        ) {
+          source.stops.splice(page + 1).forEach((unsubscribe) => unsubscribe());
+          source.pages.length = page + 1;
+        }
+        if (this.error === 'Loading took too long. Check your connection and retry.')
+          this.error = null;
+        source.pages[page] = rows;
+        if (source.stops.length > page + 1) {
+          this.emit();
+          return;
+        }
+        source.cursor = cursor;
+        source.more = snapshot.size > this.pageSize;
+        source.ready = true;
+        source.loading = false;
+        this.emit();
+      },
+      (error) => {
+        if (obsolete()) return;
+        this.error = error.message;
+        source.loading = false;
+        this.emit();
+      },
     );
+    source.stops.push(stop);
   }
 }

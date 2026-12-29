@@ -1,18 +1,21 @@
+import { useT } from '@/i18n/language';
 import { AlertCircle, LoaderCircle, Sprout } from 'lucide-react';
 import type { ReactNode } from 'react';
-export function Loading({ label = 'Loading your workspace…' }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
+  const t = useT();
   return (
     <div className="loading" role="status">
       <LoaderCircle className="animate-spin" size={20} />
-      {label}
+      {label ?? t('Loading your workspace…')}
     </div>
   );
 }
 export function ErrorMessage({ children }: { children: ReactNode }) {
+  const t = useT();
   return (
     <div className="error-message" role="alert">
       <AlertCircle size={18} />
-      <span>{children}</span>
+      <span>{typeof children === 'string' ? t.message(children) : children}</span>
     </div>
   );
 }

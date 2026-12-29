@@ -1,3 +1,4 @@
+import { useT } from '@/i18n/language';
 import { useSyncExternalStore } from 'react';
 import { WifiOff } from 'lucide-react';
 function subscribe(change: () => void) {
@@ -9,6 +10,7 @@ function subscribe(change: () => void) {
   };
 }
 export function OfflineNotice() {
+  const t = useT();
   const online = useSyncExternalStore(
     subscribe,
     () => navigator.onLine,
@@ -17,7 +19,7 @@ export function OfflineNotice() {
   return online ? null : (
     <div className="offline-notice" role="status">
       <WifiOff size={16} />
-      Offline. You’re viewing the last received data. Reconnect to save changes.
+      {t('Offline. You’re viewing the last received data. Reconnect to save changes.')}
     </div>
   );
 }

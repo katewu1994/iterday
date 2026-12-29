@@ -1,13 +1,11 @@
-import {
-  collection,
-  getDocFromServer,
-  getDocsFromServer,
-  limit,
-  query,
-  where,
-} from 'firebase/firestore';
+import { readDocument, readQuery, readInTransaction, records } from './query-client';
+import { serverTimestamp, limit, query, where } from 'firebase/firestore';
 import { assertBaseline, ConflictError, Repository, runTransaction } from './repository';
-import type { AnyEntity, EntityKind, Story, Task } from '@/domain/types';
+import { verifyLinks } from './dependency-moves';
+import { graphDependencies, incidentLinks } from './epic-graph';
+import { activeCatalog } from './active-catalog';
+import type { Dependency } from '@/domain/scheduling';
+import type { AnyEntity, Epic, EntityKind, Story, Task } from '@/domain/types';
 
 // Keep both the transaction size and the distinct-ancestor Rules reads bounded.
 export const MAX_DELETE_ENTITIES = 200;
@@ -19,6 +17,8 @@ export interface DeletionTarget {
 }
 type Entry = DeletionTarget;
 export interface DeletionPlan {
+  scope: string;
+  dependencies: Dependency[];
   target: DeletionTarget;
   entries: readonly Entry[];
   ancestors: readonly Entry[];
@@ -38,7 +38,7 @@ function assertBounds(entries: readonly Entry[]) {
     );
 }
 async function readEntry(repo: Repository, kind: EntityKind, id: string): Promise<Entry> {
-  const snap = await getDocFromServer(repo.ref(collections[kind], id));
+  const snap = await readDocument(repo.ref(collections[kind], id));
   if (!snap.exists())
     throw new Error('This item no longer exists. Close this dialog and refresh the workspace.');
   return { kind, entity: { ...snap.data(), id: snap.id } as AnyEntity };
@@ -58,23 +58,34 @@ export async function prepareDeletion(
   target: DeletionTarget,
 ): Promise<DeletionPlan> {
   requireOnline();
-  const root = await readEntry(repo, target.kind, target.entity.id);
+  repo.assertCurrent();
+  const storyId = target.kind === 'task' ? (target.entity as Task).storyId : undefined;
+  const hint = storyId
+    ? activeCatalog(repo)?.get(storyId)
+    : target.kind === 'story'
+      ? (target.entity as Story).epicId
+      : undefined;
+  const [root, story, parent] = await Promise.all([
+    readEntry(repo, target.kind, target.entity.id),
+    storyId ? readEntry(repo, 'story', storyId) : undefined,
+    hint ? readEntry(repo, 'epic', hint) : undefined,
+  ]);
   assertBaseline(root.entity, target.entity);
   const ancestors: Entry[] = [];
-  if (root.kind === 'task') {
-    const story = await readEntry(repo, 'story', (root.entity as Task).storyId);
-    ancestors.push(story, await readEntry(repo, 'epic', (story.entity as Story).epicId));
-  } else if (root.kind === 'story') {
-    ancestors.push(await readEntry(repo, 'epic', (root.entity as Story).epicId));
+  if (story) ancestors.push(story);
+  const from = story ?? root;
+  if (from.kind === 'story') {
+    const epicId = (from.entity as Story).epicId;
+    ancestors.push(parent?.entity.id === epicId ? parent : await readEntry(repo, 'epic', epicId));
   }
   // Read the root before discovering children. Creating or moving descendants
   // updates their ancestors in the same transaction, invalidating an old scope.
   const entries: Entry[] = [root];
   let storyIds: string[] = [];
   if (root.kind === 'epic') {
-    const stories = await getDocsFromServer(
+    const stories = await readQuery(
       query(
-        collection(repo.db, 'users', repo.uid, 'stories'),
+        repo.collection('stories'),
         where('epicId', '==', root.entity.id),
         limit(MAX_DELETE_STORIES + 1),
       ),
@@ -91,9 +102,9 @@ export async function prepareDeletion(
     storyIds = [root.entity.id];
   }
   if (storyIds.length) {
-    const tasks = await getDocsFromServer(
+    const tasks = await readQuery(
       query(
-        collection(repo.db, 'users', repo.uid, 'tasks'),
+        repo.collection('tasks'),
         where(
           'storyId',
           root.kind === 'story' ? '==' : 'in',
@@ -110,19 +121,44 @@ export async function prepareDeletion(
     );
   }
   assertBounds(entries);
-  return { target: root, entries, ancestors };
+  const epic = (root.kind === 'epic' ? root : ancestors.find((e) => e.kind === 'epic'))?.entity;
+  if (!epic) throw new ConflictError();
+  const tasks = new Set(
+    entries.filter((entry) => entry.kind === 'task').map((entry) => entry.entity.id),
+  );
+  const dependencies =
+    root.kind === 'epic'
+      ? records<Dependency>(
+          await readQuery(query(graphDependencies(repo, epic.id), limit(401 - entries.length))),
+        )
+      : await incidentLinks(repo, epic.id, tasks);
+  if (entries.length + dependencies.length > 400)
+    throw new Error('Too many dependencies for a single deletion. Remove some links first.');
+  return { scope: repo.key, target: root, entries, ancestors, dependencies };
 }
 
 export async function deleteEntities(repo: Repository, plan: DeletionPlan) {
   requireOnline();
+  if (repo.key !== plan.scope) throw new ConflictError();
   assertBounds(plan.entries);
-  await runTransaction(repo.db, async (tx) => {
-    const snapshots = await Promise.all(
-      plan.entries.map((entry) => tx.get(repo.ref(collections[entry.kind], entry.entity.id))),
-    );
+  const refresh = await runTransaction(repo, async (tx) => {
+    const snapshots = await Promise.all([
+      ...plan.entries.map((entry) =>
+        readInTransaction(tx, repo.ref(collections[entry.kind], entry.entity.id)),
+      ),
+      ...plan.dependencies.map((d) => readInTransaction(tx, repo.ref('taskDependencies', d.id))),
+      ...plan.ancestors.map((entry) =>
+        readInTransaction(tx, repo.ref(collections[entry.kind], entry.entity.id)),
+      ),
+    ]);
     // No tombstones or history: a completely absent confirmed scope is already deleted.
     // A partially deleted scope still conflicts and must never widen the deletion.
-    if (snapshots.every((snapshot) => !snapshot.exists())) return;
+    if (
+      snapshots
+        .slice(0, plan.entries.length + plan.dependencies.length)
+        .every((snapshot) => !snapshot.exists())
+    )
+      return;
     const current = await Promise.all(
       [...plan.entries, ...plan.ancestors].map(async (entry) => {
         const entity = await repo.read<AnyEntity>(
@@ -165,6 +201,22 @@ export async function deleteEntities(repo: Repository, plan: DeletionPlan) {
       if (!included) throw new ConflictError();
     }
     if (!epicId) throw new ConflictError();
+    const ids = new Set(plan.entries.filter((e) => e.kind === 'task').map((e) => e.entity.id));
+    if (
+      plan.dependencies.some(
+        (edge) =>
+          edge.epicId !== epicId ||
+          (root.kind !== 'epic' && !ids.has(edge.predecessorId) && !ids.has(edge.successorId)),
+      )
+    )
+      throw new ConflictError();
+    await verifyLinks(repo, tx, plan.dependencies);
+    const epic = current.find((c) => c.kind === 'epic')?.entity as Epic | undefined;
+    if (plan.dependencies.length && root.kind !== 'epic' && epic?.status === 'active')
+      tx.update(repo.ref('epics', epicId), { updatedAt: serverTimestamp() });
+    for (const edge of plan.dependencies) tx.delete(repo.ref('taskDependencies', edge.id));
     for (const entry of plan.entries) tx.delete(repo.ref(collections[entry.kind], entry.entity.id));
+    return root.kind !== 'epic' && plan.dependencies.length ? epic : undefined;
   });
+  await repo.refreshLinked(refresh);
 }

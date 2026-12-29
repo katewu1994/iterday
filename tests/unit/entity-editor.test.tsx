@@ -55,6 +55,8 @@ beforeEach(() => {
   vi.mocked(saveTask).mockResolvedValue(undefined);
   vi.mocked(prepareDeletion).mockImplementation(async (_repo, target) => ({
     target,
+    scope: 'test',
+    dependencies: [],
     entries: [target],
     ancestors: [],
   }));
@@ -173,6 +175,7 @@ describe('Epic tag colors', () => {
     expect(repo.editEpic).toHaveBeenLastCalledWith(
       data.epics[0],
       expect.objectContaining({ tagColor: 'sage' }),
+      'stable-operation',
     );
   });
 

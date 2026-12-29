@@ -11,7 +11,13 @@ vi.mock('@/data/workspace-context', () => ({ useWorkspace: vi.fn() }));
 vi.mock('@/lib/use-today', () => ({ useToday: () => '2026-10-28' }));
 
 vi.mock('@/data/use-task-queries', () => ({
-  useRelatedWorkspace: (_repo: unknown, data: Workspace) => ({ data, ready: true, error: null }),
+  useDuePages: () => ({
+    items: useWorkspace().data.tasks,
+    ready: true,
+    hasMore: false,
+    loading: false,
+    error: null,
+  }),
   useTaskPages: () => ({
     items: useWorkspace().data.tasks,
     ready: true,
@@ -20,21 +26,13 @@ vi.mock('@/data/use-task-queries', () => ({
     error: null,
   }),
 }));
-vi.mock('@/data/use-query-data', () => ({
-  usePagedQueries: () => ({
-    items: useWorkspace().data.tasks,
-    ready: true,
-    hasMore: false,
-    loading: false,
-    error: null,
-  }),
-}));
-vi.mock('@/data/queries', () => ({ dueTaskQueries: () => [] }));
 vi.mock('@/data/dashboard-queries', () => ({
   useDashboardCounts: () => ({
     current: { doing: 3, todo: 0, done: 0, total: 3, ratio: 0 },
     weekly: { done: 0 },
     chart: [],
+    chartReady: true,
+    chartError: null,
     ready: true,
     loading: false,
     updatedAt: new Date(),

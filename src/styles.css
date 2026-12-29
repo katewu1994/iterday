@@ -17,6 +17,9 @@
     BlinkMacSystemFont,
     'Segoe UI',
     'Noto Sans',
+    'Hiragino Sans',
+    'Yu Gothic UI',
+    'Noto Sans JP',
     sans-serif;
   color: var(--fg);
   background: var(--bg);
@@ -386,24 +389,45 @@ nav a.active {
 .review-label {
   margin-top: 30px;
 }
-.sidebar-bottom {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
 .profile {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  margin-top: auto;
+  margin-inline: -4px -8px;
   color: var(--muted);
 }
-.profile span {
+.profile-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--fg);
+  border-radius: 7px;
+}
+.profile-link svg {
+  flex-shrink: 0;
+}
+.profile-link:hover,
+.profile-link.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.profile-link span {
+  min-width: 0;
+  white-space: nowrap;
+}
+.profile-link bdi {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
 }
 .profile button {
   flex-shrink: 0;
@@ -427,15 +451,14 @@ nav a.active {
   .sidebar nav a {
     gap: 6px;
   }
-  .sidebar-bottom {
-    position: absolute;
-    right: 12px;
-    top: 8px;
-    flex-direction: row;
-    gap: 5px;
-    align-items: center;
+  .profile {
+    margin: 0;
   }
-  .profile span {
+  .profile-link {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .profile-link span {
     display: none;
   }
   .sidebar nav svg {
@@ -444,9 +467,83 @@ nav a.active {
   .sidebar nav {
     scrollbar-width: none;
   }
-  .sidebar-bottom .badge {
-    font-size: 10px;
+}
+.language-picker {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: var(--fg);
+}
+.language-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  border-radius: 8px;
+}
+.language-picker svg {
+  position: absolute;
+  pointer-events: none;
+  color: var(--muted);
+}
+.language-control > svg:first-child {
+  inset-inline-start: 11px;
+}
+.language-control > svg:last-child {
+  inset-inline-end: 10px;
+}
+.language-picker select {
+  /* WebKit's native arrow can override both padding and minimum height. */
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 40px;
+  border-radius: inherit;
+  padding: 7px 32px 7px 36px;
+  font: inherit;
+  font-size: max(1rem, 1em);
+  font-weight: 500;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  cursor: pointer;
+}
+.language-picker select:hover {
+  border-color: var(--muted);
+}
+@media (forced-colors: active) {
+  .language-picker select {
+    appearance: auto;
+    padding-inline: 8px;
   }
+  .language-picker svg {
+    display: none;
+  }
+}
+.language-error {
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 32em;
+}
+.auth-page .language-picker {
+  align-self: center;
+  min-width: 146px;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  .language-picker select {
+    min-height: 44px;
+  }
+}
+:lang(ja):is(h1, .auth-card h2, .eyebrow, .nav-label) {
+  letter-spacing: normal;
+}
+:lang(ja):is(.muted, .panel-subtitle, .field-hint, .login-note, .metric-note, .error-message) {
+  line-height: 1.7;
+  line-break: strict;
+}
+:lang(ja):is(h1, h2, h3) {
+  text-wrap: balance;
 }
 .auth-page {
   min-height: 100dvh;

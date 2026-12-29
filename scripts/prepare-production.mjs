@@ -25,6 +25,15 @@ export function productionPlan(env, rules, base) {
     throw new Error('A real, explicitly selected Firebase project ID is required.');
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(owner) || owner.startsWith('demo-'))
     throw new Error('Use the actual Google account Firebase UID, not a demo identity or email.');
+  const testUid = env.VITE_TEST_ACCOUNT_UID?.trim() || '';
+  if (
+    testUid &&
+    (testUid === owner ||
+      testUid === 'interday' ||
+      testUid.startsWith('demo-') ||
+      !/^[A-Za-z0-9:_-]{1,128}$/.test(testUid))
+  )
+    throw new Error('VITE_TEST_ACCOUNT_UID must be a separate, pre-provisioned Firebase UID.');
   if (
     !/^[a-zA-Z0-9.-]+$/.test(env.VITE_FIREBASE_AUTH_DOMAIN) ||
     env.VITE_FIREBASE_AUTH_DOMAIN.includes('localhost')
@@ -32,15 +41,38 @@ export function productionPlan(env, rules, base) {
     throw new Error(
       'authDomain must be the actual Firebase Hosting/auth domain without a protocol or path.',
     );
+  const mode = env.VITE_ACCESS_MODE?.trim() || 'owner';
+  const planning = env.VITE_PLANNING_MODE?.trim() || 'full';
+  if (!['owner', 'personal', 'teams'].includes(mode)) throw new Error('Invalid VITE_ACCESS_MODE');
+  if (!['full', 'schedule', 'read-only'].includes(planning))
+    throw new Error('Invalid VITE_PLANNING_MODE');
+  const assignment = env.VITE_ASSIGNMENT_MODE?.trim() || 'enabled';
+  if (!['enabled', 'read-only'].includes(assignment))
+    throw new Error('Invalid VITE_ASSIGNMENT_MODE');
+  const assignMarker = "function assignmentMode() { return 'enabled'; } // ITERDAY_ASSIGNMENT";
+  const accessMarker = "function accessMode() { return 'owner'; } // ITERDAY_ACCESS";
+  const planMarker = "function planningMode() { return 'full'; } // ITERDAY_PLANNING";
+  if (
+    rules.split(accessMarker).length !== 2 ||
+    rules.split(planMarker).length !== 2 ||
+    rules.split(assignMarker).length !== 2
+  )
+    throw new Error('Canonical rollout marker is missing or duplicated.');
   const marker = "function ownerUid() { return ''; } // ITERDAY_OWNER";
-  if (rules.split(marker).length !== 2)
-    throw new Error('Canonical deny-by-default owner marker is missing or duplicated.');
+  const testMarker = "function testUid() { return ''; } // ITERDAY_TEST_ACCOUNT";
+  if (rules.split(marker).length !== 2 || rules.split(testMarker).length !== 2)
+    throw new Error('Canonical deny-by-default account marker is missing or duplicated.');
   return {
     projectId,
-    rules: rules.replace(
-      marker,
-      `function ownerUid() { return ${JSON.stringify(owner)}; } // Explicit production owner`,
-    ),
+    rules: rules
+      .replace(testMarker, `function testUid() { return ${JSON.stringify(testUid)}; }`)
+      .replace(assignMarker, `function assignmentMode() { return '${assignment}'; }`)
+      .replace(accessMarker, `function accessMode() { return '${mode}'; }`)
+      .replace(planMarker, `function planningMode() { return '${planning}'; }`)
+      .replace(
+        marker,
+        `function ownerUid() { return ${JSON.stringify(owner)}; } // Explicit production owner`,
+      ),
     config: {
       firestore: {
         rules: '.firebase/firestore.production.rules',

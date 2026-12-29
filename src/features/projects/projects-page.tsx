@@ -1,3 +1,11 @@
+import { useT } from '@/i18n/language';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useSpace } from '@/data/space-context';
+import { Assignee, AssigneePicker } from '@/features/workspaces/assignment';
+import { visibleStories } from '@/domain/selectors';
+import type { AssigneeFilter } from '@/domain/workspaces';
+import { taskStatuses, type TaskStatus } from '@/domain/types';
+import { BaselineDialog } from '@/features/planning/baseline-dialog';
 import { childQueries, epicQueries } from '@/data/queries';
 import { usePagedQueries } from '@/data/use-query-data';
 import { QueryFeedback } from '@/components/query-feedback';
@@ -34,54 +42,79 @@ import { ArchiveDialog, type ArchiveTarget } from './archive-dialog';
 import { DeleteDialog } from './delete-dialog';
 import type { DeletionTarget } from '@/data/entity-deletion';
 
+const projectKey = (item: Epic | Story | Task) =>
+  'sortOrder' in item ? item.sortOrder : item.createdAt.valueOf();
 const compareCreated = (a: Story, b: Story) =>
   a.createdAt.valueOf().localeCompare(b.createdAt.valueOf()) || a.id.localeCompare(b.id);
 function ProjectChildren<T extends Story | Task>({
   kind,
   parentId,
   archived,
+  assignee = 'all',
+  status,
+  only,
   children,
 }: {
   kind: 'stories' | 'tasks';
   parentId: string;
   archived: boolean;
+  assignee?: AssigneeFilter;
+  status?: TaskStatus;
+  only?: T[];
   children: (items: T[], ready: boolean) => ReactNode;
 }) {
+  const t = useT();
   const { repo } = useWorkspace();
+  const [shown, setShown] = useState(5);
+  const local = !!only;
   const queries = useMemo(
-    () => childQueries(repo, kind, parentId, archived),
-    [repo, kind, parentId, archived],
+    () => (local ? [] : childQueries(repo, kind, parentId, archived, assignee, status)),
+    [repo, kind, parentId, archived, assignee, status, local],
   );
   const page = usePagedQueries<T>(
+    repo,
     queries,
     (kind === 'stories' ? compareCreated : compareOrder) as (a: T, b: T) => number,
     kind === 'stories' ? 5 : 25,
+    undefined,
+    projectKey,
   );
   return (
     <>
-      {children(page.items, page.ready && !page.error)}
-      <QueryFeedback {...page} />
+      {children(only?.slice(0, shown) ?? page.items, local || (page.ready && !page.error))}
+      {only && only.length > shown && (
+        <Button type="button" variant="outline" size="sm" onClick={() => setShown((n) => n + 5)}>
+          {t('Load more Stories')}
+        </Button>
+      )}
+      {!only && <QueryFeedback {...page} />}
     </>
   );
 }
 
 export default function ProjectsPage() {
+  const t = useT();
   const { data, repo } = useWorkspace();
+  const { permissions } = useSpace();
+  const [params, setParams] = useSearchParams();
+  const epicId = params.get('epic') ?? '';
+  const storyId = params.get('story') ?? '';
+  const activeStories = visibleStories(data);
+  const [assignee, setAssignee] = useState<AssigneeFilter>('all');
+  const [taskStatus, setTaskStatus] = useState<TaskStatus | ''>('');
+  const [saveVersion, setSaveVersion] = useState<Epic | null>(null);
+  const filtered = assignee !== 'all' || !!taskStatus;
   const [showArchived, setShowArchived] = useState(false);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Map<string, boolean>>(new Map());
+  const [shown, setShown] = useState(5);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [details, setDetails] = useState<Task | null>(null);
   const [archive, setArchive] = useState<ArchiveTarget | null>(null);
   const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  function toggle(id: string) {
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  function toggle(id: string, value: boolean) {
+    setCollapsed((previous) => new Map(previous).set(id, value));
   }
   async function changeStory(story: Story, status: Story['status']) {
     setBusy(story.id);
@@ -95,6 +128,7 @@ export default function ProjectsPage() {
     }
   }
   function actions(kind: EntityKind, entity: AnyEntity, hidden: string | null) {
+    if (!permissions.edit) return null;
     const archived = 'archivedAt' in entity ? !!entity.archivedAt : entity.status === 'archived';
     const ancestorHidden = hidden && hidden !== `${kind[0].toUpperCase() + kind.slice(1)} archived`;
     return (
@@ -103,52 +137,68 @@ export default function ProjectsPage() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Edit ${entity.title}`}
+            aria-label={t('Edit {name}', { name: entity.title })}
             onClick={() => setEditor({ kind, entity })}
           >
             <Pencil />
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={!!ancestorHidden}
-          aria-label={`${archived ? 'Restore' : 'Archive'} ${entity.title}`}
-          title={ancestorHidden ? 'Restore the parent first' : undefined}
-          onClick={() => setArchive({ kind, entity, restore: archived })}
-        >
-          {archived ? <RotateCcw /> : <Archive />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="delete-action"
-          aria-label={`Delete ${entity.title} permanently`}
-          title="Delete permanently"
-          onClick={() => setDeletion({ kind, entity })}
-        >
-          <Trash2 />
-        </Button>
+        {(kind !== 'epic' || permissions.manage) && (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!!ancestorHidden}
+            aria-label={t(archived ? 'Restore {name}' : 'Archive {name}', { name: entity.title })}
+            title={ancestorHidden ? t('Restore the parent first') : undefined}
+            onClick={() => setArchive({ kind, entity, restore: archived })}
+          >
+            {archived ? <RotateCcw /> : <Archive />}
+          </Button>
+        )}
+        {permissions.delete && repo.planningMode !== 'read-only' && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="delete-action"
+            aria-label={t('Delete {name} permanently', { name: entity.title })}
+            title={t('Delete permanently')}
+            onClick={() => setDeletion({ kind, entity })}
+          >
+            <Trash2 />
+          </Button>
+        )}
       </div>
     );
   }
-  const queries = useMemo(() => epicQueries(repo, showArchived), [repo, showArchived]);
-  const epicPage = usePagedQueries<Epic>(queries, compareOrder, 5);
-  const epics = epicPage.items;
+  const remote = showArchived && !epicId;
+  const queries = useMemo(() => (remote ? epicQueries(repo, true) : []), [repo, remote]);
+  const epicPage = usePagedQueries<Epic>(repo, queries, compareOrder, 5, undefined, projectKey);
+  const epics = epicId
+    ? data.epics.filter((e) => e.id === epicId)
+    : remote
+      ? epicPage.items
+      : [...data.epics].sort(compareOrder).slice(0, shown);
+  // Active parent metadata is already watched by the workspace. Only mount
+  // Task listeners beneath expanded branches. Archived branches page remotely.
+  const foldOthers = !showArchived && !epicId && !filtered && activeStories.length > 10;
   return (
     <>
       <header className="page-header">
         <div>
-          <h1>Projects</h1>
+          <h1>{t('Projects')}</h1>
         </div>
-        <Button onClick={() => setEditor({ kind: 'epic' })}>
-          <Plus />
-          New Epic
-        </Button>
+        {permissions.edit && (
+          <Button onClick={() => setEditor({ kind: 'epic' })}>
+            <Plus />
+            {t('New Epic')}
+          </Button>
+        )}
       </header>
       <div className="section-toolbar">
         <span className="muted">
-          {data.epics.filter((e) => e.status === 'active').length} active Epics
+          {t('{count} active Epics', {
+            count: data.epics.filter((e) => e.status === 'active').length,
+          })}
         </span>
         <label className="checkbox-label">
           <input
@@ -156,37 +206,116 @@ export default function ProjectsPage() {
             checked={showArchived}
             onChange={(e) => setShowArchived(e.target.checked)}
           />
-          Show archived
+          {t('Show archived')}
         </label>
       </div>
+      <div className="filter-row project-filters">
+        <select
+          className="filter-select"
+          value={epicId}
+          aria-label={t('Filter by Epic')}
+          onChange={(e) => setParams(e.target.value ? { epic: e.target.value } : {})}
+        >
+          <option value="">{t('All Epics')}</option>
+          {data.epics.map((epic) => (
+            <option key={epic.id} value={epic.id}>
+              {epic.title}
+            </option>
+          ))}
+        </select>
+        <select
+          className="filter-select"
+          value={storyId}
+          aria-label={t('Filter by Story')}
+          onChange={(e) => {
+            const story = activeStories.find((s) => s.id === e.target.value);
+            setParams(
+              story ? { epic: story.epicId, story: story.id } : epicId ? { epic: epicId } : {},
+            );
+          }}
+        >
+          <option value="">{t('All Stories')}</option>
+          {activeStories
+            .filter((s) => !epicId || s.epicId === epicId)
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+        </select>
+        <select
+          className="filter-select"
+          value={taskStatus}
+          aria-label={t('Filter by status')}
+          onChange={(e) => setTaskStatus(e.target.value as TaskStatus | '')}
+        >
+          <option value="">{t('All statuses')}</option>
+          {taskStatuses.map((status) => (
+            <option key={status} value={status}>
+              {t.label(statusLabels[status])}
+            </option>
+          ))}
+        </select>
+        <AssigneePicker value={assignee} onChange={setAssignee} />
+        {(filtered || epicId || storyId) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setParams({});
+              setTaskStatus('');
+              setAssignee('all');
+            }}
+          >
+            {t('Clear filters')}
+          </Button>
+        )}
+      </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
-      {epicPage.ready && !epicPage.error && !epics.length ? (
+      {(!remote || (epicPage.ready && !epicPage.error)) && !epics.length ? (
         <div className="panel">
           <EmptyState
-            title={showArchived ? 'No projects yet' : 'No active Epics'}
+            title={
+              epicId
+                ? t('No matching active Epic')
+                : showArchived
+                  ? t('No projects yet')
+                  : t('No active Epics')
+            }
             action={
-              <Button onClick={() => setEditor({ kind: 'epic' })}>
-                <Plus />
-                Create your first Epic
-              </Button>
+              !epicId &&
+              permissions.edit && (
+                <Button onClick={() => setEditor({ kind: 'epic' })}>
+                  <Plus />
+                  {t('Create your first Epic')}
+                </Button>
+              )
             }
           >
-            Create an Epic, then add Stories and Tasks.
+            {epicId
+              ? t('Clear the filter to view other projects.')
+              : permissions.edit
+                ? t('Create an Epic, then add Stories and Tasks.')
+                : t('There are no active Epics.')}
           </EmptyState>
         </div>
       ) : (
         <div className="project-list">
           {epics.map((epic) => {
             const hidden = epic.status === 'archived';
-            const isCollapsed = collapsed.has(epic.id);
+            const isCollapsed =
+              collapsed.get('epic:' + epic.id) ?? (foldOthers && epic.id !== epics[0].id);
             return (
               <section className={`project panel ${hidden ? 'archived-item' : ''}`} key={epic.id}>
                 <div className="project-header">
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${epic.title}`}
-                    onClick={() => toggle(epic.id)}
+                    aria-label={t(isCollapsed ? 'Expand {name}' : 'Collapse {name}', {
+                      name: epic.title,
+                    })}
+                    aria-expanded={!isCollapsed}
+                    onClick={() => toggle('epic:' + epic.id, !isCollapsed)}
                   >
                     {isCollapsed ? <ChevronRight /> : <ChevronDown />}
                   </Button>
@@ -197,13 +326,51 @@ export default function ProjectsPage() {
                     <h2>{epic.title}</h2>
                     {epic.description && <p className="muted description">{epic.description}</p>}
                   </div>
-                  <span className="badge">{hidden ? 'Archived' : 'Active'}</span>
+                  <span className="badge">{hidden ? t('Archived') : t('Active')}</span>
                   {actions('epic', epic, hidden ? 'Epic archived' : null)}
+                </div>
+                <div className="project-planning">
+                  {!hidden && (
+                    <Link
+                      aria-label={t('Gantt · {name}', { name: epic.title })}
+                      className="text-link"
+                      to={repo.base + '/gantt/' + encodeURIComponent(epic.id)}
+                    >
+                      {t('Gantt')}
+                    </Link>
+                  )}
+                  <Link
+                    aria-label={t(
+                      repo.planningMode === 'full' ? 'Compare · {name}' : 'Saved plans · {name}',
+                      { name: epic.title },
+                    )}
+                    className="text-link"
+                    to={repo.base + '/baselines/' + encodeURIComponent(epic.id)}
+                  >
+                    {repo.planningMode === 'full' ? t('Compare') : t('Saved plans')}
+                  </Link>
+                  {!hidden && permissions.manage && repo.planningMode === 'full' && (
+                    <button
+                      className="text-link"
+                      type="button"
+                      aria-label={t('Save baseline · {name}', { name: epic.title })}
+                      onClick={() => setSaveVersion(epic)}
+                    >
+                      {t('Save baseline')}
+                    </button>
+                  )}
                 </div>
                 {!isCollapsed && (
                   <div className="stories">
                     <ProjectChildren<Story>
                       kind="stories"
+                      only={
+                        storyId || !showArchived
+                          ? activeStories
+                              .filter((s) => (!storyId || s.id === storyId) && s.epicId === epic.id)
+                              .sort(compareCreated)
+                          : undefined
+                      }
                       parentId={epic.id}
                       archived={showArchived}
                     >
@@ -211,7 +378,7 @@ export default function ProjectsPage() {
                         <>
                           {stories.map((story) => {
                             const reason = storyHiddenReason(story, [epic]);
-                            const folded = collapsed.has(story.id);
+                            const folded = collapsed.get('story:' + story.id) ?? false;
                             return (
                               <article
                                 className={`story ${reason ? 'archived-item' : ''}`}
@@ -221,8 +388,11 @@ export default function ProjectsPage() {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    aria-label={`${folded ? 'Expand' : 'Collapse'} ${story.title}`}
-                                    onClick={() => toggle(story.id)}
+                                    aria-label={t(folded ? 'Expand {name}' : 'Collapse {name}', {
+                                      name: story.title,
+                                    })}
+                                    aria-expanded={!folded}
+                                    onClick={() => toggle('story:' + story.id, !folded)}
                                   >
                                     {folded ? <ChevronRight /> : <ChevronDown />}
                                   </Button>
@@ -233,20 +403,20 @@ export default function ProjectsPage() {
                                     )}
                                   </div>
                                   {reason ? (
-                                    <span className="badge">{reason}</span>
+                                    <span className="badge">{t.label(reason)}</span>
                                   ) : (
                                     <select
                                       className="status-select"
-                                      aria-label={`Status of ${story.title}`}
+                                      aria-label={t('Status of {name}', { name: story.title })}
                                       value={story.status}
-                                      disabled={busy === story.id}
+                                      disabled={!permissions.edit || busy === story.id}
                                       onChange={(e) =>
                                         void changeStory(story, e.target.value as Story['status'])
                                       }
                                     >
                                       {storyStatuses.map((s) => (
                                         <option key={s} value={s}>
-                                          {statusLabels[s]}
+                                          {t.label(statusLabels[s])}
                                         </option>
                                       ))}
                                     </select>
@@ -257,6 +427,8 @@ export default function ProjectsPage() {
                                   <div className="task-list">
                                     <ProjectChildren<Task>
                                       kind="tasks"
+                                      assignee={assignee}
+                                      status={taskStatus || undefined}
                                       parentId={story.id}
                                       archived={showArchived}
                                     >
@@ -279,29 +451,34 @@ export default function ProjectsPage() {
                                                 <button
                                                   className="task-title-button"
                                                   onClick={() =>
-                                                    taskReason
+                                                    taskReason || !permissions.edit
                                                       ? setDetails(task)
                                                       : setEditor({ kind: 'task', entity: task })
                                                   }
                                                 >
                                                   {task.title}
                                                 </button>
+                                                <Assignee uid={task.assigneeUid} />
                                                 <span
                                                   className={`badge ${task.status === 'done' ? 'success' : ''}`}
                                                 >
-                                                  {taskReason ?? statusLabels[task.status]}
+                                                  {t.label(taskReason ?? statusLabels[task.status])}
                                                 </span>
                                                 {actions('task', task, taskReason)}
                                               </div>
                                             );
                                           })}
                                           {tasksReady && !tasks.length && (
-                                            <p className="small-empty">No tasks yet.</p>
+                                            <p className="small-empty">
+                                              {filtered
+                                                ? t('No matching tasks.')
+                                                : t('No tasks yet.')}
+                                            </p>
                                           )}
                                         </>
                                       )}
                                     </ProjectChildren>
-                                    {!reason && (
+                                    {!reason && permissions.edit && (
                                       <Button
                                         variant="ghost"
                                         size="sm"
@@ -310,7 +487,7 @@ export default function ProjectsPage() {
                                         }
                                       >
                                         <Plus />
-                                        Add Task
+                                        {t('Add Task')}
                                       </Button>
                                     )}
                                   </div>
@@ -319,19 +496,19 @@ export default function ProjectsPage() {
                             );
                           })}
                           {storiesReady && !stories.length && (
-                            <p className="small-empty">No Stories yet.</p>
+                            <p className="small-empty">{t('No Stories yet.')}</p>
                           )}
                         </>
                       )}
                     </ProjectChildren>
-                    {!hidden && (
+                    {!hidden && permissions.edit && (
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => setEditor({ kind: 'story', parentId: epic.id })}
                       >
                         <Plus />
-                        Add Story
+                        {t('Add Story')}
                       </Button>
                     )}
                   </div>
@@ -341,7 +518,16 @@ export default function ProjectsPage() {
           })}
         </div>
       )}
-      <QueryFeedback {...epicPage} />
+      {remote && <QueryFeedback {...epicPage} />}
+      {!epicId && !remote && data.epics.length > shown && (
+        <Button type="button" variant="outline" size="sm" onClick={() => setShown((n) => n + 5)}>
+          {t('Load more Epics')}
+        </Button>
+      )}
+      {saveVersion && (
+        <BaselineDialog epicId={saveVersion.id} onClose={() => setSaveVersion(null)} />
+      )}
+
       {editor && (
         <EntityEditor
           key={`${editor.kind}-${editor.entity?.id ?? 'new'}`}
@@ -349,7 +535,9 @@ export default function ProjectsPage() {
           onClose={() => setEditor(null)}
         />
       )}
-      {archive && <ArchiveDialog target={archive} onClose={() => setArchive(null)} />}
+      {archive && permissions.edit && (archive.kind !== 'epic' || permissions.manage) && (
+        <ArchiveDialog target={archive} onClose={() => setArchive(null)} />
+      )}
       {details && (
         <Dialog
           open
@@ -358,14 +546,22 @@ export default function ProjectsPage() {
             if (!open) setDetails(null);
           }}
         >
+          <Assignee uid={details.assigneeUid} />
+          {details.plannedStartDate && (
+            <p>
+              {t('Plan')} · {details.plannedStartDate} – {details.plannedFinishDate}
+            </p>
+          )}
           {details.description && <p className="description">{details.description}</p>}
           <TaskStatusTimes task={data.tasks.find((task) => task.id === details.id) ?? details} />
           <div className="form-actions">
-            <Button onClick={() => setDetails(null)}>Close</Button>
+            <Button onClick={() => setDetails(null)}>{t('Close')}</Button>
           </div>
         </Dialog>
       )}
-      {deletion && <DeleteDialog target={deletion} onClose={() => setDeletion(null)} />}
+      {deletion && permissions.delete && (
+        <DeleteDialog target={deletion} onClose={() => setDeletion(null)} />
+      )}
     </>
   );
 }

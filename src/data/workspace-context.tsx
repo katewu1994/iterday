@@ -1,9 +1,19 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useT } from '@/i18n/language';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { query, where, type Unsubscribe } from 'firebase/firestore';
 import { firebaseRuntime, checkEmulators } from '@/lib/firebase';
 import { useAuth } from '@/features/auth/auth-context';
 import { Repository } from './repository';
 import { migrateTaskStatusTimes, type MigrationProgress } from './status-times-migration';
+import { registerCatalog } from './active-catalog';
 import { userCollection } from './queries';
 import { records, watchQuery } from './query-client';
 import type { Epic, Story, Workspace } from '@/domain/types';
@@ -12,14 +22,29 @@ import { Loading, ErrorMessage } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
 
 const Context = createContext<{ data: Workspace; repo: Repository } | null>(null);
-function Subscription({ children, retry }: { children: ReactNode; retry: () => void }) {
+function Subscription({
+  children,
+  retry,
+  repository,
+}: {
+  children: ReactNode;
+  retry: () => void;
+  repository?: Repository;
+}) {
+  const t = useT();
   const { user } = useAuth();
   const client = firebaseRuntime.client!;
-  const repo = useMemo(() => new Repository(client.db, user!.uid), [client.db, user]);
+  const repo = useMemo(
+    () => repository ?? new Repository(client.db, user!.uid),
+    [client.db, user, repository],
+  );
   const [data, setData] = useState<Workspace>({ epics: [], stories: [], tasks: [] });
   const [ready, setReady] = useState(false);
   const [migration, setMigration] = useState<MigrationProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (ready && !error) return registerCatalog(repo, data);
+  }, [data, repo, ready, error]);
   useEffect(() => {
     const abort = new AbortController();
     let failed = false;
@@ -29,13 +54,14 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
     async function subscribe() {
       try {
         if (client.config.emulator) await checkEmulators();
-        await migrateTaskStatusTimes(
-          repo,
-          (progress) => {
-            if (!abort.signal.aborted) setMigration(progress);
-          },
-          abort.signal,
-        );
+        if (!repo.teamId)
+          await migrateTaskStatusTimes(
+            repo,
+            (progress) => {
+              if (!abort.signal.aborted) setMigration(progress);
+            },
+            abort.signal,
+          );
         if (abort.signal.aborted) return;
         timer = setTimeout(
           () =>
@@ -89,7 +115,7 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
       <>
         <ErrorMessage>{error}</ErrorMessage>
         <Button variant="outline" onClick={retry}>
-          Retry connection
+          {t('Retry connection')}
         </Button>
       </>
     );
@@ -99,7 +125,7 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
         <Loading />
         {migration && migration.completed < migration.total && (
           <p role="status">
-            Updating task status times… {migration.completed}/{migration.total}
+            {t('Updating task status times…')} {migration.completed}/{migration.total}
           </p>
         )}
       </>
@@ -108,17 +134,36 @@ function Subscription({ children, retry }: { children: ReactNode; retry: () => v
     <Context.Provider value={{ data, repo }}>
       {error && (
         <ErrorMessage>
-          {error} Reload to reconnect; unsaved inputs are still available below.
+          {t.message(error)} {t('Reload to reconnect; unsaved inputs are still available below.')}
         </ErrorMessage>
       )}
       {children}
     </Context.Provider>
   );
 }
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+export function WorkspaceProvider({
+  children,
+  repository,
+  directory = false,
+}: {
+  children: ReactNode;
+  repository?: Repository;
+  directory?: boolean;
+}) {
   const [attempt, setAttempt] = useState(0);
+  // A direct visit to account settings, management, members or journal history needs
+  // no project catalog or legacy scan. Once loaded, keep the same subscription
+  // across in-workspace navigation instead of paying for it a second time.
+  const [started, setStarted] = useState(!directory);
+  if (!directory && !started) setStarted(true);
+  if (!started && directory && repository)
+    return (
+      <Context.Provider value={{ repo: repository, data: { epics: [], stories: [], tasks: [] } }}>
+        {children}
+      </Context.Provider>
+    );
   return (
-    <Subscription key={attempt} retry={() => setAttempt((v) => v + 1)}>
+    <Subscription key={attempt} repository={repository} retry={() => setAttempt((v) => v + 1)}>
       {children}
     </Subscription>
   );

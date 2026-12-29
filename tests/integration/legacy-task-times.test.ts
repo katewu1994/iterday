@@ -30,7 +30,11 @@ it('reads real legacy logs without rewriting them, then preserves old Done time 
   let modern: Awaited<ReturnType<typeof initializeTestEnvironment>> | undefined;
   try {
     await legacy.clearFirestore();
-    const db = legacy.authenticatedContext('demo-owner').firestore() as unknown as Firestore;
+    const db = legacy
+      .authenticatedContext('demo-owner', {
+        firebase: { sign_in_provider: 'google.com', identities: {} },
+      })
+      .firestore() as unknown as Firestore;
     const repo = new Repository(db, 'demo-owner');
     const epicId = await repo.createEpic({ title: 'Old Epic' }, 1024);
     const storyId = await repo.createStory({ title: 'Old Story', epicId, status: 'active' });

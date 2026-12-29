@@ -1,3 +1,4 @@
+import { useT } from '@/i18n/language';
 import type { Priority } from '@/domain/types';
 
 // Font Awesome 4.7.0 glyphs by Dave Gandy, SIL OFL 1.1.
@@ -18,8 +19,11 @@ const glyphs = {
 };
 
 export function PriorityIcon({ priority }: { priority: Priority }) {
+  const t = useT();
   const glyph = glyphs[priority];
-  const label = `${priority[0].toUpperCase() + priority.slice(1)} priority`;
+  const label = t(
+    ({ low: 'Low priority', medium: 'Medium priority', high: 'High priority' } as const)[priority],
+  );
   return (
     <span className={`priority priority-${priority}`} role="img" aria-label={label} title={label}>
       <svg

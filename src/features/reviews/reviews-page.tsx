@@ -1,12 +1,22 @@
+import { useT } from '@/i18n/language';
+import { BaselineProgress } from '@/features/planning/comparison';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, ChevronLeft, ChevronRight, FilePenLine, Save } from 'lucide-react';
 import { usePeriodTasks, useRelatedWorkspace } from '@/data/use-task-queries';
 import { WorkspaceScope, useWorkspace } from '@/data/workspace-context';
+import { useSpace } from '@/data/space-context';
 import { useReview } from '@/data/use-review';
 import { reviewSchema, saveReview, type ReviewText } from '@/data/reviews';
-import { displayDate, formatEventTime, period, shiftDate, todayKey } from '@/domain/dates';
+import {
+  displayDate,
+  displayWeekRange,
+  formatEventTime,
+  period,
+  shiftDate,
+  todayKey,
+} from '@/domain/dates';
 import { taskPeriodMetrics, tasksInPeriod, type TaskPeriodMetrics } from '@/domain/metrics';
 import { visibleStories } from '@/domain/selectors';
 import { errorMessage } from '@/domain/validation';
@@ -39,7 +49,9 @@ function ReviewForm({
   enabled: boolean;
   onDirty: (dirty: boolean) => void;
 }) {
+  const t = useT();
   const { repo } = useWorkspace();
+  const { team, permissions } = useSpace();
   const [baseline, setBaseline] = useState(incoming);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -48,7 +60,7 @@ function ReviewForm({
     defaultValues: defaults(incoming),
   });
   const { isDirty, isSubmitting, errors } = form.formState;
-  useUnsavedChanges(isDirty);
+  useUnsavedChanges(isDirty || isSubmitting);
   const changedElsewhere =
     incoming && (!baseline || incoming.updatedAt.valueOf() > baseline.updatedAt.valueOf());
   const fields: { name: keyof ReviewText; label: string; hint: string }[] =
@@ -56,22 +68,26 @@ function ReviewForm({
       ? [
           {
             name: 'achievements',
-            label: 'Achievements',
-            hint: 'What moved forward, however small?',
+            label: t('Achievements'),
+            hint: t('What moved forward, however small?'),
           },
-          { name: 'notes', label: 'Notes', hint: 'What did you notice or learn?' },
+          { name: 'notes', label: t('Notes'), hint: t('What did you notice or learn?') },
         ]
       : [
-          { name: 'achievements', label: 'Wins', hint: 'What are you glad you made progress on?' },
+          {
+            name: 'achievements',
+            label: t('Wins'),
+            hint: t('What are you glad you made progress on?'),
+          },
           {
             name: 'blockers',
-            label: 'What Didn’t Work',
-            hint: 'What would you approach differently?',
+            label: t('What Didn’t Work'),
+            hint: t('What would you approach differently?'),
           },
           {
             name: 'nextFocus',
-            label: 'Next Week’s Focus',
-            hint: 'What deserves your attention next week?',
+            label: t('Next Week’s Focus'),
+            hint: t('What deserves your attention next week?'),
           },
         ];
   async function submit(values: ReviewText) {
@@ -90,20 +106,27 @@ function ReviewForm({
   return (
     <section className="panel review-editor">
       <div className="panel-title">
-        <h2>Your reflection</h2>
+        <h2>{team ? t('Your private reflection') : t('Your reflection')}</h2>
         <span className="badge">
-          {isDirty ? 'Unsaved changes' : baseline ? 'Saved review' : 'Not saved yet'}
+          {isDirty ? t('Unsaved changes') : baseline ? t('Saved review') : t('Not saved yet')}
         </span>
       </div>
-      <p className="panel-subtitle">Your words, separate from the live task summary.</p>
+      <p className="panel-subtitle">
+        {team
+          ? t('Only you can read this text and your saved snapshot.')
+          : t('Your words, separate from the live task summary.')}
+      </p>
       {changedElsewhere && !isSubmitting && (
         <div className="review-conflict">
-          <p>A newer saved version is available. Your text has been kept.</p>
+          <p>{t('A newer saved version is available. Your text has been kept.')}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
-              if (!isDirty || window.confirm('Replace your unsaved text with the saved version?')) {
+              if (
+                !isDirty ||
+                window.confirm(t('Replace your unsaved text with the saved version?'))
+              ) {
                 setBaseline(incoming);
                 form.reset(defaults(incoming));
                 onDirty(false);
@@ -111,7 +134,7 @@ function ReviewForm({
               }
             }}
           >
-            Load saved review
+            {t('Load saved review')}
           </Button>
         </div>
       )}
@@ -127,6 +150,7 @@ function ReviewForm({
           <div className="field" key={name}>
             <label htmlFor={`review-${name}`}>{label}</label>
             <Textarea
+              readOnly={!permissions.edit}
               id={`review-${name}`}
               rows={4}
               maxLength={20000}
@@ -135,7 +159,7 @@ function ReviewForm({
             />
             {errors[name] && (
               <p className="field-error" role="alert">
-                {errors[name]?.message}
+                {t.message(errors[name]?.message)}
               </p>
             )}
           </div>
@@ -143,24 +167,28 @@ function ReviewForm({
         {error && <ErrorMessage>{error}</ErrorMessage>}
         <div className="review-save">
           <p role="status" className="muted">
-            {saved ? (
+            {!permissions.edit ? (
+              t('Archived team · Read only')
+            ) : saved ? (
               <>
                 <Check size={14} />
-                Review saved.
+                {t('Review saved.')}
               </>
             ) : baseline ? (
-              `Last saved ${formatEventTime(baseline.updatedAt.toDate())} JST`
+              t('Last saved {time} JST', {
+                time: formatEventTime(baseline.updatedAt.toDate(), t.lang),
+              })
             ) : (
-              'Save when you’re ready. Empty fields are okay.'
+              t('Save when you’re ready. Empty fields are okay.')
             )}
           </p>
-          <Button type="submit" disabled={isSubmitting || !enabled}>
+          <Button type="submit" disabled={isSubmitting || !enabled || !permissions.edit}>
             {isSubmitting ? (
-              'Saving…'
+              t('Saving…')
             ) : (
               <>
                 <Save />
-                Save review
+                {t('Save review')}
               </>
             )}
           </Button>
@@ -169,15 +197,25 @@ function ReviewForm({
       {baseline?.summarySnapshot && (
         <p className="snapshot-note">
           {baseline.summarySnapshot.basis === 'latest-status'
-            ? `Snapshot at last save: ${String(baseline.summarySnapshot.done ?? 0)} latest Done · ${String(baseline.summarySnapshot.tasksCreated ?? 0)} tasks created.`
-            : `Earlier event-based snapshot: ${String(baseline.summarySnapshot.completionEvents ?? 0)} completion events · ${String(baseline.summarySnapshot.tasksCreated ?? 0)} tasks created.`}{' '}
-          The live summary may change.
+            ? t('Snapshot at last save: {done} latest Done · {created} tasks created.', {
+                done: String(baseline.summarySnapshot.done ?? 0),
+                created: String(baseline.summarySnapshot.tasksCreated ?? 0),
+              })
+            : t(
+                'Earlier event-based snapshot: {done} completion events · {created} tasks created.',
+                {
+                  done: String(baseline.summarySnapshot.completionEvents ?? 0),
+                  created: String(baseline.summarySnapshot.tasksCreated ?? 0),
+                },
+              )}{' '}
+          {t('The live summary may change.')}
         </p>
       )}
     </section>
   );
 }
 function GroupedTasks({ tasks, start, end }: { tasks: Task[]; start: Date; end: Date }) {
+  const t = useT();
   const { data } = useWorkspace();
   return (
     <div className="review-groups">
@@ -190,7 +228,10 @@ function GroupedTasks({ tasks, start, end }: { tasks: Task[]; start: Date; end: 
             <summary>
               <span>{epic.title}</span>
               <span className="muted">
-                {items.length} Tasks · {taskPeriodMetrics(items, start, end).done} latest Done
+                {t('{count} Tasks · {done} latest Done', {
+                  count: items.length,
+                  done: taskPeriodMetrics(items, start, end).done,
+                })}
               </span>
             </summary>
             <ul>
@@ -201,8 +242,10 @@ function GroupedTasks({ tasks, start, end }: { tasks: Task[]; start: Date; end: 
                   <li key={story.id}>
                     <span>{story.title}</span>
                     <span>
-                      {children.length} Tasks · {taskPeriodMetrics(children, start, end).done}{' '}
-                      latest Done
+                      {t('{count} Tasks · {done} latest Done', {
+                        count: children.length,
+                        done: taskPeriodMetrics(children, start, end).done,
+                      })}
                     </span>
                   </li>
                 );
@@ -223,12 +266,19 @@ function ReviewSession({
   date: string;
   onDirty: (dirty: boolean) => void;
 }) {
+  const t = useT();
   const { data: catalog, repo } = useWorkspace();
+  const { team } = useSpace();
   const range = period(type, date);
   const previous = period('weekly', shiftDate(range.startKey, -7));
   const saved = useReview(range.id);
   const current = usePeriodTasks(repo, range.start, range.end);
-  const prior = usePeriodTasks(repo, previous.start, previous.end, type === 'weekly');
+  const prior = usePeriodTasks(
+    repo,
+    previous.start,
+    previous.end,
+    type === 'weekly' ? 'previous' : 'skip',
+  );
   const related = useRelatedWorkspace(repo, catalog, current.items);
   const { data } = related;
   const queryError = current.error ?? prior.error ?? related.error;
@@ -237,33 +287,40 @@ function ReviewSession({
   const summary = taskPeriodMetrics(data.tasks, range.start, range.end);
   const previousTasks = tasksInPeriod(prior.items, previous.start, previous.end);
   const priorSummary = taskPeriodMetrics(prior.items, previous.start, previous.end);
+  const touched = new Set(tasks.map((task) => task.storyId));
   const quiet = visibleStories(data).filter(
-    (story) => story.status === 'active' && !tasks.some((task) => task.storyId === story.id),
+    (story) => story.status === 'active' && !touched.has(story.id),
   );
   return (
     <WorkspaceScope data={data}>
       <div className="review-layout">
         <div className="review-summary">
           {queryError ? (
-            <ErrorMessage>{queryError} Reload to reconnect.</ErrorMessage>
+            <ErrorMessage>
+              {t.message(queryError)} {t('Reload to reconnect.')}
+            </ErrorMessage>
           ) : !ready ? (
-            <Loading label="Loading task summary…" />
+            <Loading label={t('Loading task summary…')} />
           ) : (
             <section className="panel">
               <div className="panel-title">
-                <h2>Task summary</h2>
-                <span className="badge accent">Live</span>
+                <h2>{team ? t('Team statistics') : t('Task summary')}</h2>
+                <span className="badge accent">{t('Live')}</span>
               </div>
               <p className="panel-subtitle">
-                Latest status times in this {type === 'daily' ? 'day' : 'week'} · JST.
+                {t(
+                  type === 'daily'
+                    ? 'Latest status times in this day · JST.'
+                    : 'Latest status times in this week · JST.',
+                )}
               </p>
               <div className="review-stat-grid">
                 {(
                   [
-                    { label: 'Tasks created', key: 'tasksCreated' },
-                    { label: 'Latest To Do', key: 'todo' },
-                    { label: 'Latest Doing', key: 'doing' },
-                    { label: 'Latest Done', key: 'done' },
+                    { label: t('Tasks created'), key: 'tasksCreated' },
+                    { label: t('Latest To Do'), key: 'todo' },
+                    { label: t('Latest Doing'), key: 'doing' },
+                    { label: t('Latest Done'), key: 'done' },
                   ] as const
                 ).map((metric) => (
                   <div key={metric.key}>
@@ -273,40 +330,45 @@ function ReviewSession({
                 ))}
               </div>
               <p className="metric-note">
-                Each Task counts once per status at its latest time. Re-entering a status replaces
-                its earlier time. Includes archived Tasks; deleted Tasks are excluded.
+                {t(
+                  'Each Task counts once per status at its latest time. Re-entering a status replaces its earlier time. Includes archived Tasks; deleted Tasks are excluded.',
+                )}
               </p>
               {!tasks.length ? (
                 <div className="no-activity">
                   <FilePenLine size={22} />
-                  <h3>No task records in this period</h3>
-                  <p>You can still write a reflection.</p>
+                  <h3>{t('No task records in this period')}</h3>
+                  <p>{t('You can still write a reflection.')}</p>
                 </div>
               ) : (
                 <GroupedTasks tasks={tasks} start={range.start} end={range.end} />
               )}
               {type === 'weekly' && (
                 <div className="week-comparison">
-                  <span>Latest Done vs. previous week</span>
+                  <span>{t('Latest Done vs. previous week')}</span>
                   <strong>
                     {!previousTasks.length
-                      ? 'N/A'
+                      ? t('N/A')
                       : `${summary.done - priorSummary.done >= 0 ? '+' : ''}${summary.done - priorSummary.done}`}
                   </strong>
                   <small>
                     {!previousTasks.length
-                      ? 'No task records in the previous week to compare.'
-                      : `${priorSummary.done} previous · ${summary.done} this week`}
+                      ? t('No task records in the previous week to compare.')
+                      : t('{previous} previous · {current} this week', {
+                          previous: priorSummary.done,
+                          current: summary.done,
+                        })}
                   </small>
                 </div>
               )}
             </section>
           )}
+          {type === 'weekly' && <BaselineProgress through={range.endKey} from={range.startKey} />}
           {ready && type === 'weekly' && quiet.length > 0 && (
             <section className="panel quiet-stories">
-              <h3>No task records this week</h3>
+              <h3>{t('No task records this week')}</h3>
               <p className="panel-subtitle">
-                Current active Stories without a latest Task status time in this week.
+                {t('Current active Stories without a latest Task status time in this week.')}
               </p>
               {quiet.map((story) => (
                 <p key={story.id}>{story.title}</p>
@@ -318,7 +380,7 @@ function ReviewSession({
           {saved.error ? (
             <ErrorMessage>{saved.error}</ErrorMessage>
           ) : !saved.ready ? (
-            <Loading label="Loading your saved reflection…" />
+            <Loading label={t('Loading your saved reflection…')} />
           ) : (
             <ReviewForm
               type={type}
@@ -335,6 +397,8 @@ function ReviewSession({
   );
 }
 export default function ReviewsPage({ type }: { type: Review['type'] }) {
+  const t = useT();
+  const { team } = useSpace();
   const [date, setDate] = useState(todayKey);
   const [dirty, setDirty] = useState(false);
   const range = period(type, date);
@@ -348,7 +412,7 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
     } catch {
       return;
     }
-    if (dirty && !window.confirm('Discard unsaved review text and change the period?')) return;
+    if (dirty && !window.confirm(t('Discard unsaved review text and change the period?'))) return;
     setDirty(false);
     setDate(next);
   }
@@ -356,10 +420,16 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
     <>
       <header className="page-header">
         <div>
-          <h1>{type === 'daily' ? 'Daily review' : 'Weekly review'}</h1>
+          <h1>{type === 'daily' ? t('Daily review') : t('Weekly review')}</h1>
+          {team && <p className="muted">{t('Shared team statistics · Private reflections')}</p>}
         </div>
         <span className="review-period-label">
-          {type === 'weekly' ? range.periodKey : displayDate(date, 'EEE, MMM d')}
+          {type === 'weekly'
+            ? t('{year}-W{week}', {
+                year: range.periodKey.slice(0, 4),
+                week: range.periodKey.slice(6),
+              })
+            : displayDate(date, 'EEE, MMM d', t.lang)}
         </span>
       </header>
       <div className="review-date-bar">
@@ -367,15 +437,15 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
           <Button
             variant="outline"
             size="icon"
-            aria-label="Previous period"
+            aria-label={t('Previous period')}
             onClick={() => choose(shiftDate(date, type === 'daily' ? -1 : -7))}
           >
             <ChevronLeft />
           </Button>
           <label className="date-picker">
-            <span>{type === 'daily' ? 'Day' : 'Week containing'}</span>
+            <span>{type === 'daily' ? t('Day') : t('Week containing')}</span>
             <Input
-              aria-label={type === 'daily' ? 'Review date' : 'Week containing'}
+              aria-label={type === 'daily' ? t('Review date') : t('Week containing')}
               type="date"
               value={date}
               onChange={(e) => choose(e.target.value)}
@@ -384,20 +454,20 @@ export default function ReviewsPage({ type }: { type: Review['type'] }) {
           <Button
             variant="outline"
             size="icon"
-            aria-label="Next period"
+            aria-label={t('Next period')}
             onClick={() => choose(shiftDate(date, type === 'daily' ? 1 : 7))}
           >
             <ChevronRight />
           </Button>
           <Button variant="ghost" size="sm" onClick={() => choose(todayKey())}>
-            {type === 'daily' ? 'Today' : 'This week'}
+            {type === 'daily' ? t('Today') : t('This week')}
           </Button>
         </div>
         <p className="muted">
           {type === 'weekly'
-            ? `${displayDate(range.startKey, 'MMM d')} – ${displayDate(range.endKey, 'MMM d, yyyy')}`
-            : displayDate(date, 'EEEE, MMMM d, yyyy')}{' '}
-          · JST
+            ? displayWeekRange(range.startKey, range.endKey, t.lang)
+            : displayDate(date, 'EEEE, MMMM d, yyyy', t.lang)}{' '}
+          · {t('JST')}
         </p>
       </div>
       <ReviewSession key={`${type}-${range.id}`} type={type} date={date} onDirty={setDirty} />

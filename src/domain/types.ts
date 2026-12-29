@@ -32,6 +32,8 @@ export interface Epic extends Entity {
   status: 'active' | 'archived';
   sortOrder: number;
   tagColor?: EpicTagColor;
+  scheduleOperationId?: string;
+  lastOperationId?: string;
 }
 export interface Story extends Entity {
   epicId: string;
@@ -44,6 +46,13 @@ export interface Task extends Entity {
   status: TaskStatus;
   priority: Priority;
   dueDate?: string | null;
+  assigneeUid?: string | null;
+  firstStartedAt?: Timestamp | null;
+  plannedStartDate?: string | null;
+  plannedFinishDate?: string | null;
+  scheduleMode?: 'auto' | 'manual';
+  durationWorkdays?: number | null;
+  startNoEarlierThan?: string | null;
   sortOrder: number;
   completedAt?: Timestamp | null;
   archivedAt?: Timestamp | null;

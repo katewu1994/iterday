@@ -1,3 +1,4 @@
+import { queryMetrics } from './query-client';
 import { useEffect, useState } from 'react';
 import { onSnapshot } from 'firebase/firestore';
 import { useWorkspace } from './workspace-context';
@@ -22,11 +23,13 @@ export function useReview(id: string) {
           error: 'The saved review could not connect. Check your connection and reload.',
         });
     }, 10000);
+    queryMetrics.listeners++;
     const unsubscribe = onSnapshot(
       repo.ref('reviews', id),
       { includeMetadataChanges: true },
       (snap) => {
         if (snap.metadata.fromCache && !received) return;
+        queryMetrics.direct++;
         received = true;
         clearTimeout(timer);
         setState({

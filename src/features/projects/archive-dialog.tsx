@@ -1,7 +1,9 @@
+import { useT } from '@/i18n/language';
 import { useState } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { ErrorMessage } from '@/components/feedback';
+import { useSpace } from '@/data/space-context';
 import { useWorkspace } from '@/data/workspace-context';
 import { errorMessage } from '@/domain/validation';
 import {
@@ -19,17 +21,20 @@ export interface ArchiveTarget {
   restore?: boolean;
 }
 export function ArchiveDialog({ target, onClose }: { target: ArchiveTarget; onClose: () => void }) {
+  const t = useT();
   const { repo } = useWorkspace();
+  const { team } = useSpace();
   const [operation] = useState(() => repo.newId());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
-  const verb = target.restore ? 'Restore' : 'Archive';
+  const verb = target.restore ? t('Restore') : t('Archive');
   async function save() {
     setBusy(true);
     setError(null);
     try {
-      if (target.kind === 'epic') await repo.archiveEpic(target.entity as Epic, !target.restore);
+      if (target.kind === 'epic')
+        await repo.archiveEpic(target.entity as Epic, !target.restore, operation);
       if (target.kind === 'task')
         await repo.archiveTask(target.entity as Task, !target.restore, operation);
       if (target.kind === 'story') {
@@ -53,29 +58,34 @@ export function ArchiveDialog({ target, onClose }: { target: ArchiveTarget; onCl
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      title={`${verb} ${target.kind}?`}
+      title={t(target.restore ? 'Restore {kind}?' : 'Archive {kind}?', { kind: t(target.kind) })}
       description={
         target.restore
-          ? 'Restore the parent first. Individually archived children will stay archived.'
+          ? t('Restore the parent first. Individually archived children will stay archived.')
           : target.kind === 'epic'
-            ? 'Every Story must be Completed and every task Done, unless archived. The Epic will leave active views and you can restore it later.'
-            : 'This item will leave active views. Its history stays available and you can restore it later.'
+            ? t(
+                'Every Story must be Completed and every task Done, unless archived. The Epic will leave active views and you can restore it later.',
+              )
+            : t(
+                'This item will leave active views. Its history stays available and you can restore it later.',
+              )
       }
     >
+      <p className="muted text-xs">{team?.name ?? t('Personal')}</p>
       <p className="archive-title">{target.entity.title}</p>
       {target.restore && target.kind === 'story' && (
         <div className="field">
-          <label htmlFor="restore-status">Restore to</label>
+          <label htmlFor="restore-status">{t('Restore to')}</label>
           <select
             id="restore-status"
             className="field-input"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
-            <option value="">Choose a status</option>
+            <option value="">{t('Choose a status')}</option>
             {storyStatuses.map((s) => (
               <option key={s} value={s}>
-                {statusLabels[s]}
+                {t.label(statusLabels[s])}
               </option>
             ))}
           </select>
@@ -83,15 +93,15 @@ export function ArchiveDialog({ target, onClose }: { target: ArchiveTarget; onCl
       )}
       {error && <ErrorMessage>{error}</ErrorMessage>}
       <div className="form-actions">
-        <Button variant="ghost" disabled={busy} onClick={onClose}>
-          Cancel
+        <Button type="button" data-safe-action variant="ghost" disabled={busy} onClick={onClose}>
+          {t('Cancel')}
         </Button>
         <Button
           variant={target.restore ? 'default' : 'destructive'}
           disabled={busy}
           onClick={() => void save()}
         >
-          {busy ? 'Saving…' : verb}
+          {busy ? t('Saving…') : verb}
         </Button>
       </div>
     </Dialog>

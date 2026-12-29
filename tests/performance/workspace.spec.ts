@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { collection, getDocsFromServer, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { client, read, resetData } from '../integration/helpers';
+import type { queryMetrics } from '../../src/data/query-client';
 import type { Task } from '../../src/domain/types';
 
 for (const size of [1000, 10000])
@@ -63,21 +64,53 @@ for (const size of [1000, 10000])
       const opened = performance.now();
       await page.goto('/board');
       await page.getByRole('button', { name: 'Continue as local owner' }).click();
-      await expect(page.locator('.task-card')).toHaveCount(75);
+      await page.waitForFunction(() => document.querySelectorAll('.task-card').length === 75);
       const boardReadyMs = performance.now() - opened;
-      const delivered = await page.evaluate(() => ({
-        ...(
-          window as unknown as {
-            __ITERDAY_QUERY_METRICS__: {
-              documents: number;
-              queries: number;
-              aggregates: number;
-              listeners: number;
-            };
-          }
-        ).__ITERDAY_QUERY_METRICS__,
-      }));
+      await expect(page.locator('.task-card')).toHaveCount(75);
+      const activity = () =>
+        page.evaluate(() => {
+          const {
+            documents,
+            queries,
+            aggregates,
+            listeners,
+            direct,
+            transactionReads,
+            transactions,
+          } = (window as unknown as { __ITERDAY_QUERY_METRICS__: typeof queryMetrics })
+            .__ITERDAY_QUERY_METRICS__;
+          return {
+            documents,
+            queries,
+            aggregates,
+            listeners,
+            direct,
+            transactionReads,
+            transactions,
+          };
+        });
+      const delivered = await activity();
       expect(delivered.documents).toBeLessThanOrEqual(80);
+
+      // Keep Settings open in another tab. Exclude its startup from the switch
+      // measurement and check that the live board needs no new data.
+      const settings = await page.context().newPage();
+      await settings.goto('/settings');
+      const picker = settings.getByRole('combobox', { name: 'Language' });
+      await expect(picker).toHaveValue('en');
+      const japaneseStart = performance.now();
+      await picker.selectOption('ja');
+      await expect(page.getByRole('heading', { level: 1, name: 'ボード' })).toBeVisible();
+      const japaneseSwitchMs = performance.now() - japaneseStart;
+      await expect(page.locator('.task-card')).toHaveCount(75);
+      await expect(
+        page.getByRole('button', { name: 'Synthetic Task 0', exact: true }),
+      ).toBeVisible();
+      expect(await activity()).toEqual(delivered);
+      await settings.getByRole('combobox', { name: '表示言語' }).selectOption('en');
+      await expect(page.getByRole('heading', { level: 1, name: 'Board' })).toBeVisible();
+      await settings.close();
+      expect(await activity()).toEqual(delivered);
       const editStart = performance.now();
       await page.getByRole('button', { name: 'Synthetic Task 0', exact: true }).click();
       await page.getByLabel('Title', { exact: true }).fill('Edited benchmark task');
@@ -107,6 +140,7 @@ for (const size of [1000, 10000])
         baselineDocuments: baseline.size,
         fullCollectionReadMs,
         boardReadyMs,
+        japaneseSwitchMs,
         boardDocumentsDelivered: delivered.documents,
         boardAggregates: delivered.aggregates,
         editSaveMs,

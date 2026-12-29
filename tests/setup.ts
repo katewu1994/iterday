@@ -9,6 +9,7 @@ for (const key of [
   'VITE_FIREBASE_PROJECT_ID',
   'VITE_FIREBASE_APP_ID',
   'VITE_OWNER_UID',
+  'VITE_TEST_ACCOUNT_UID',
   'VITE_AUTH_REDIRECT',
 ]) {
   vi.stubEnv(key, '');

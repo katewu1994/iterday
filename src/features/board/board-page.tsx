@@ -1,3 +1,4 @@
+import { useT } from '@/i18n/language';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -22,6 +23,9 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { CalendarDays, Circle, Plus, SlidersHorizontal } from 'lucide-react';
+import { useSpace } from '@/data/space-context';
+import { Assignee, AssigneePicker } from '@/features/workspaces/assignment';
+import type { AssigneeFilter } from '@/domain/workspaces';
 import { useWorkspace } from '@/data/workspace-context';
 import { useTaskPages } from '@/data/use-task-queries';
 import { QueryFeedback } from '@/components/query-feedback';
@@ -46,6 +50,8 @@ interface CardProps {
   editEpic: (epic: Epic) => void;
 }
 function TaskCard({ task, busy, edit, editEpic }: CardProps) {
+  const t = useT();
+  const { permissions } = useSpace();
   const {
     attributes,
     listeners,
@@ -54,7 +60,11 @@ function TaskCard({ task, busy, edit, editEpic }: CardProps) {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, disabled: busy, data: { status: task.status } });
+  } = useSortable({
+    id: task.id,
+    disabled: busy || !permissions.edit,
+    data: { status: task.status },
+  });
   return (
     <article
       ref={(node) => {
@@ -63,7 +73,8 @@ function TaskCard({ task, busy, edit, editEpic }: CardProps) {
       }}
       {...attributes}
       role="article"
-      tabIndex={busy ? -1 : 0}
+      aria-roledescription={permissions.edit ? t('sortable task') : undefined}
+      tabIndex={busy || !permissions.edit ? -1 : 0}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
@@ -88,7 +99,9 @@ function TaskCard({ task, busy, edit, editEpic }: CardProps) {
   );
 }
 function TaskCardContent({ task, busy, edit, editEpic }: CardProps) {
+  const t = useT();
   const { data } = useWorkspace();
+  const { permissions } = useSpace();
   const { story, epic } = taskParents(task, data);
   return (
     <>
@@ -98,9 +111,9 @@ function TaskCardContent({ task, busy, edit, editEpic }: CardProps) {
         </span>
         <div className="task-card-details">
           {task.dueDate && (
-            <span className="due-date" title={`Due ${task.dueDate}`}>
+            <span className="due-date" title={t('Due {date}', { date: task.dueDate })}>
               <CalendarDays size={12} />
-              {displayDate(task.dueDate, 'MM/dd')}
+              {displayDate(task.dueDate, 'MM/dd', t.lang)}
             </span>
           )}
           <PriorityIcon priority={task.priority} />
@@ -109,9 +122,13 @@ function TaskCardContent({ task, busy, edit, editEpic }: CardProps) {
       <button className="card-title" onClick={edit}>
         {task.title}
       </button>
+      <Assignee uid={task.assigneeUid} />
       {epic && (
-        <div className="task-tags" role="group" aria-label="Tags">
-          <EpicTag epic={epic} onEdit={busy ? undefined : () => editEpic(epic)} />
+        <div className="task-tags" role="group" aria-label={t('Tags')}>
+          <EpicTag
+            epic={epic}
+            onEdit={busy || !permissions.edit ? undefined : () => editEpic(epic)}
+          />
         </div>
       )}
     </>
@@ -136,28 +153,30 @@ function Column({
   add: () => void;
   page: PageState<Task> & { loadMore: () => void; refresh: () => void };
 }) {
+  const t = useT();
+  const { permissions } = useSpace();
   const { setNodeRef, isOver } = useDroppable({ id: `column:${status}`, disabled: busy });
   return (
     <section
       ref={setNodeRef}
-      aria-label={`${statusLabels[status]} column`}
+      aria-label={t('{status} column', { status: t.label(statusLabels[status]) })}
       data-status={status}
       className={`kanban-column ${selected ? 'mobile-selected' : ''} ${isOver ? 'drop-over' : ''}`}
     >
       <header className="column-header">
         <div className="row">
           <Circle size={13} className="status-dot" />
-          <h2>{statusLabels[status]}</h2>
+          <h2>{t.label(statusLabels[status])}</h2>
           <span className="column-count">
             {tasks.length}
             {page.hasMore ? '+' : ''}
           </span>
         </div>
-        {status === 'todo' && (
+        {status === 'todo' && permissions.edit && (
           <Button
             size="icon"
             variant="ghost"
-            aria-label="Add Task to To Do"
+            aria-label={t('Add Task to To Do')}
             disabled={busy}
             onClick={add}
           >
@@ -179,10 +198,10 @@ function Column({
           {page.ready && !page.error && !tasks.length && (
             <p className="column-empty">
               {status === 'todo'
-                ? 'No tasks in To Do.'
+                ? t('No tasks in To Do.')
                 : status === 'doing'
-                  ? 'No tasks in Doing.'
-                  : 'No completed tasks.'}
+                  ? t('No tasks in Doing.')
+                  : t('No completed tasks.')}
             </p>
           )}
         </div>
@@ -204,6 +223,7 @@ function StatusTab({
   busy: boolean;
   select: () => void;
 }) {
+  const t = useT();
   const { setNodeRef, isOver } = useDroppable({ id: `tab:${status}`, disabled: busy });
   return (
     <button
@@ -214,7 +234,7 @@ function StatusTab({
       className={isOver ? 'drop-over' : undefined}
       onClick={select}
     >
-      {statusLabels[status]} <span>{count}</span>
+      {t.label(statusLabels[status])} <span>{count}</span>
     </button>
   );
 }
@@ -242,14 +262,17 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   });
 };
 export default function BoardPage() {
+  const t = useT();
   const { data, repo } = useWorkspace();
   const [epicId, setEpicId] = useState('');
+  const { team, permissions } = useSpace();
+  const [assignee, setAssignee] = useState<AssigneeFilter>('all');
   const [storyId, setStoryId] = useState('');
   const [tab, setTab] = useState<TaskStatus>('todo');
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<TaskStatus | 'ordered' | ''>('');
   const [draggingTask, setDraggingTask] = useState<Task | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -260,19 +283,23 @@ export default function BoardPage() {
   const ids = stories
     .filter((s) => (!storyId || s.id === storyId) && (!epicId || s.epicId === epicId))
     .map((s) => s.id);
-  const todo = useTaskPages(repo, ids, 'todo');
-  const doing = useTaskPages(repo, ids, 'doing');
-  const done = useTaskPages(repo, ids, 'done');
+  const todo = useTaskPages(repo, ids, 'todo', assignee, !epicId && !storyId);
+  const doing = useTaskPages(repo, ids, 'doing', assignee, !epicId && !storyId);
+  const done = useTaskPages(repo, ids, 'done', assignee, !epicId && !storyId);
   const pages = { todo, doing, done };
   const all = [...todo.items, ...doing.items, ...done.items];
-  const filtered = all;
+  const filtering = !!(epicId || storyId || assignee !== 'all');
+  const emptyFilter =
+    filtering &&
+    all.length === 0 &&
+    Object.values(pages).every((p) => p.ready && !p.error && !p.loading);
   async function move(task: Task, status: TaskStatus, placement?: Placement) {
     setBusy(true);
     setError(null);
     setNotice('');
     try {
       await moveTask(repo, task, status, undefined, placement);
-      setNotice(task.status === status ? 'Task order saved.' : `Moved to ${statusLabels[status]}.`);
+      setNotice(task.status === status ? 'ordered' : status);
       setTab(status);
     } catch (e) {
       setError(errorMessage(e));
@@ -282,7 +309,7 @@ export default function BoardPage() {
   }
   function onDragEnd(event: DragEndEvent) {
     setDraggingTask(null);
-    if (!event.over || event.active.id === event.over.id || busy) return;
+    if (!permissions.edit || !event.over || event.active.id === event.over.id || busy) return;
     const task = all.find((t) => t.id === event.active.id);
     if (!task) return;
     const overId = String(event.over.id);
@@ -304,6 +331,13 @@ export default function BoardPage() {
       task.status === over.status && all.indexOf(task) < all.indexOf(over) ? 'after' : 'before';
     void move(task, over.status, { anchorId: over.id, anchorUpdatedAt: over.updatedAt, side });
   }
+  function dragLabel(id: string | number) {
+    const status = taskStatuses.find((s) => id === 'column:' + s || id === 'tab:' + s);
+    if (status) return t.label(statusLabels[status]);
+    const task = all.find((item) => item.id === id);
+    return task ? task.title + ' · ' + t.label(statusLabels[task.status]) : t('Task');
+  }
+  const pickedUp = (id: string | number) => t('Picked up {name}.', { name: dragLabel(id) });
   const add = () =>
     setEditor({
       kind: 'task',
@@ -317,33 +351,37 @@ export default function BoardPage() {
     <div className="board-page">
       <header className="page-header">
         <div>
-          <h1>Board</h1>
+          <h1>{t('Board')}</h1>
         </div>
-        <Button disabled={!stories.length || busy} onClick={add}>
-          <Plus />
-          New Task
-        </Button>
+        {permissions.edit && (
+          <Button disabled={!stories.length || busy} onClick={add}>
+            <Plus />
+            {t('New Task')}
+          </Button>
+        )}
       </header>
       {!stories.length ? (
         <div className="panel">
           <EmptyState
-            title="No Stories available"
+            title={t('No Stories available')}
             action={
               <Button asChild>
-                <Link to="/projects">Go to Projects</Link>
+                <Link to={(repo.base ?? '') + '/projects'}>{t('Go to Projects')}</Link>
               </Button>
             }
           >
-            Create an Epic and a Story in Projects, then add your first task.
+            {permissions.edit
+              ? t('Create an Epic and a Story in Projects, then add your first task.')
+              : t('This team has no active Stories.')}
           </EmptyState>
         </div>
       ) : (
         <>
-          <div className="board-toolbar">
+          <div className={team ? 'board-toolbar team-board-toolbar' : 'board-toolbar'}>
             <div className="filter-row">
               <SlidersHorizontal size={15} className="muted" />
               <select
-                aria-label="Filter by Epic"
+                aria-label={t('Filter by Epic')}
                 className="filter-select"
                 value={epicId}
                 onChange={(e) => {
@@ -351,7 +389,7 @@ export default function BoardPage() {
                   setStoryId('');
                 }}
               >
-                <option value="">All Epics</option>
+                <option value="">{t('All Epics')}</option>
                 {data.epics
                   .filter((e) => e.status === 'active')
                   .map((e) => (
@@ -361,12 +399,12 @@ export default function BoardPage() {
                   ))}
               </select>
               <select
-                aria-label="Filter by Story"
+                aria-label={t('Filter by Story')}
                 className="filter-select"
                 value={storyId}
                 onChange={(e) => setStoryId(e.target.value)}
               >
-                <option value="">All Stories</option>
+                <option value="">{t('All Stories')}</option>
                 {stories
                   .filter((s) => !epicId || s.epicId === epicId)
                   .map((s) => (
@@ -375,14 +413,60 @@ export default function BoardPage() {
                     </option>
                   ))}
               </select>
+              <AssigneePicker value={assignee} onChange={setAssignee} />
+              {filtering && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setAssignee('all');
+                    setEpicId('');
+                    setStoryId('');
+                  }}
+                >
+                  {t('Clear filters')}
+                </Button>
+              )}
             </div>
-            <span className="muted">{filtered.length} tasks loaded</span>
+            <span className="muted">{t('{count} tasks loaded', { count: all.length })}</span>
           </div>
           {error && <ErrorMessage>{error}</ErrorMessage>}
           <p className="board-notice muted" role="status">
-            {busy ? 'Saving your change…' : notice}
+            {busy
+              ? t('Saving your change…')
+              : emptyFilter
+                ? t('No matching tasks. Try clearing filters.')
+                : notice === 'ordered'
+                  ? t('Task order saved.')
+                  : notice && t('Moved to {status}.', { status: t.label(statusLabels[notice]) })}
           </p>
           <DndContext
+            accessibility={
+              t.lang === 'ja'
+                ? {
+                    screenReaderInstructions: {
+                      draggable: t(
+                        'Press Space to pick up a task. Use the arrow keys to move it, Space to drop it, or Escape to cancel.',
+                      ),
+                    },
+                    announcements: {
+                      onDragStart: ({ active }) => pickedUp(active.id),
+                      onDragOver: ({ active, over }) =>
+                        active.id === over?.id
+                          ? pickedUp(active.id)
+                          : over
+                            ? t('Over {name}.', { name: dragLabel(over.id) })
+                            : t('Outside a drop target.'),
+                      onDragEnd: ({ active, over }) =>
+                        over && active.id !== over.id
+                          ? t('Dropped {name}.', { name: dragLabel(active.id) })
+                          : t('Move cancelled.'),
+                      onDragCancel: () => t('Move cancelled.'),
+                    },
+                  }
+                : undefined
+            }
             sensors={sensors}
             collisionDetection={visibleCollisions}
             onDragStart={({ active }) =>
@@ -391,7 +475,7 @@ export default function BoardPage() {
             onDragCancel={() => setDraggingTask(null)}
             onDragEnd={onDragEnd}
           >
-            <div className="board-tabs" role="tablist" aria-label="Task columns">
+            <div className="board-tabs" role="tablist" aria-label={t('Task columns')}>
               {taskStatuses.map((status) => (
                 <StatusTab
                   key={status}

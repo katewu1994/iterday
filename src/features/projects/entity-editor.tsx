@@ -1,3 +1,12 @@
+import { useT } from '@/i18n/language';
+import { Link, useInRouterContext } from 'react-router-dom';
+import { confirmDiscard, useUnsavedChanges } from '@/lib/use-unsaved-changes';
+import { useSpace } from '@/data/space-context';
+import { ConfirmLinkMove, type LinkMove } from '@/data/dependency-moves';
+import { AssigneeSelect } from '@/features/workspaces/assignment';
+import { PlanFields } from '@/features/planning/plan-fields';
+import { taskPlan, normalizePlan, samePlan } from '@/domain/scheduling';
+import { DependencyList } from './dependency-list';
 import { useState } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -32,9 +41,23 @@ export interface EditorTarget {
   entity?: AnyEntity;
   parentId?: string;
 }
-export function EntityEditor({ target, onClose }: { target: EditorTarget; onClose: () => void }) {
+export function EntityEditor({
+  target,
+  onClose,
+  onSchedule,
+}: {
+  target: EditorTarget;
+  onClose: () => void;
+  onSchedule?: (task: Task) => void;
+}) {
+  const t = useT();
   const { data, repo } = useWorkspace();
   const [baseline] = useState(target.entity);
+  const { team, permissions } = useSpace();
+  const router = useInRouterContext();
+  const [assignee, setAssignee] = useState((baseline as Task | undefined)?.assigneeUid ?? null);
+  const [schedule, setSchedule] = useState(() => taskPlan({}));
+  const [linkMove, setLinkMove] = useState<LinkMove | null>(null);
   const [operation] = useState(() => repo.newId());
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<DeletionTarget | null>(null);
@@ -42,7 +65,7 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<EditorValues>({
     resolver: zodResolver(editorSchema),
     defaultValues: {
@@ -65,15 +88,24 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
         baseline && kind === 'epic' ? ((baseline as Epic).tagColor ?? 'neutral') : 'neutral',
     },
   });
+  const task = kind === 'task' ? (baseline as Task | undefined) : undefined;
+  const epicId = task && data.stories.find((s) => s.id === task.storyId)?.epicId;
+  const scheduleAction =
+    permissions.edit && repo.planningMode !== 'read-only'
+      ? t('Edit schedule & dependencies')
+      : t('View schedule');
+  const hasPlan = !samePlan(schedule, taskPlan({}));
+  useUnsavedChanges(isDirty || assignee !== (task?.assigneeUid ?? null) || hasPlan || isSubmitting);
   const parents =
     kind === 'story' ? data.epics.filter((e) => e.status === 'active') : visibleStories(data);
   const submit = handleSubmit(async (values) => {
+    if (!permissions.edit) return;
     setError(null);
     try {
       if (kind !== 'epic' && !values.parentId)
-        throw new Error(`Choose a ${kind === 'story' ? 'Epic' : 'Story'} first.`);
+        throw new Error(kind === 'story' ? 'Choose an Epic first.' : 'Choose a Story first.');
       if (kind === 'epic') {
-        if (baseline) await repo.editEpic(baseline as Epic, values);
+        if (baseline) await repo.editEpic(baseline as Epic, values, operation);
         else
           await repo.createEpic(
             values,
@@ -83,24 +115,103 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
       } else if (kind === 'story') {
         const input = { ...values, epicId: values.parentId };
         if (baseline)
-          await repo.editStory(baseline as Story, {
-            ...input,
-            status: (baseline as Story).status as EditorValues['status'],
-          });
+          await repo.editStory(
+            baseline as Story,
+            {
+              ...input,
+              status: (baseline as Story).status as EditorValues['status'],
+            },
+            linkMove ?? undefined,
+            operation,
+          );
         else await repo.createStory(input, operation);
       } else {
-        const input = { ...values, storyId: values.parentId };
-        if (baseline)
-          await saveTask(repo, baseline as Task, input, values.taskStatus, undefined, operation);
-        else await repo.createTask(input, await nextTaskOrder(repo), operation);
+        const input = {
+          ...values,
+          storyId: values.parentId,
+          ...(team ? { assigneeUid: assignee } : {}),
+        };
+        if (task) {
+          if (linkMove)
+            await saveTask(repo, task, input, values.taskStatus, undefined, operation, linkMove);
+          else await saveTask(repo, task, input, values.taskStatus, undefined, operation);
+        } else {
+          const plan = hasPlan ? normalizePlan(schedule) : undefined;
+          await repo.createTask(
+            { ...input, ...(plan ? { plan } : {}) },
+            await nextTaskOrder(repo),
+            operation,
+          );
+        }
       }
       onClose();
     } catch (e) {
-      setError(errorMessage(e));
+      if (e instanceof ConfirmLinkMove) {
+        setLinkMove(e.preview);
+        return;
+      }
+      if (
+        team &&
+        kind === 'task' &&
+        assignee &&
+        assignee !== task?.assigneeUid &&
+        e &&
+        typeof e === 'object' &&
+        'code' in e &&
+        e.code === 'permission-denied'
+      ) {
+        setError(
+          'Task not saved. Check that the assignee is still an active member and you have permission to edit this team.',
+        );
+      } else setError(errorMessage(e));
     }
   });
-  const name = kind[0].toUpperCase() + kind.slice(1);
-  if (deletion) {
+  const name = t(kind === 'story' ? 'Story' : kind === 'epic' ? 'Epic' : 'Task');
+  if (linkMove) {
+    const cancel = () => {
+      setLinkMove(null);
+      setError(null);
+    };
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !isSubmitting) cancel();
+        }}
+        title={t('Move to another Epic?')}
+        description={t(
+          'Links inside the moved Story will follow it. Links across Epics must be removed.',
+        )}
+      >
+        <p className="muted">
+          {team?.name ?? t('Personal')} · {linkMove.source.title} →{' '}
+          {data.epics.find((e) => e.id === linkMove.destinationId)?.title}
+        </p>
+        <DependencyList title={t('Keep')} links={linkMove.keep} />
+        <DependencyList title={t('Disconnect')} links={linkMove.disconnect} />
+        {error && <ErrorMessage>{error}</ErrorMessage>}
+        <div className="form-actions flex-wrap">
+          <Button
+            type="button"
+            data-safe-action
+            variant="outline"
+            disabled={isSubmitting}
+            onClick={cancel}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type="button"
+            disabled={isSubmitting || !permissions.edit}
+            onClick={() => void submit()}
+          >
+            {linkMove.disconnect.length ? t('Move and disconnect') : t('Move with links')}
+          </Button>
+        </div>
+      </Dialog>
+    );
+  }
+  if (deletion && permissions.delete) {
     return <DeleteDialog target={deletion} onClose={() => setDeletion(null)} onDeleted={onClose} />;
   }
   return (
@@ -109,113 +220,180 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
       onOpenChange={(open) => {
         if (!open && !isSubmitting) onClose();
       }}
-      title={`${baseline ? 'Edit' : 'New'} ${name}`}
+      title={t(baseline ? 'Edit {name}' : 'New {name}', { name })}
     >
+      <p className="muted text-xs mb-4">
+        {team?.name ?? t('Personal')}
+        {!permissions.edit ? t(' · Read only') : ''}
+      </p>
       <form onSubmit={submit} noValidate>
-        <div className="field">
-          <label htmlFor="entity-title">Title</label>
-          <Input
-            id="entity-title"
-            autoFocus
-            maxLength={240}
-            {...register('title')}
-            aria-invalid={!!errors.title}
-          />
-          {errors.title && (
-            <p className="field-error" role="alert">
-              {errors.title.message}
-            </p>
+        <fieldset disabled={!permissions.edit || isSubmitting}>
+          <div className="field">
+            <label htmlFor="entity-title">{t('Title')}</label>
+            <Input
+              id="entity-title"
+              autoFocus
+              maxLength={240}
+              {...register('title')}
+              aria-invalid={!!errors.title}
+            />
+            {errors.title && (
+              <p className="field-error" role="alert">
+                {t.message(errors.title.message)}
+              </p>
+            )}
+          </div>
+          {kind === 'epic' && (
+            <fieldset className="field tag-color-field" disabled={isSubmitting}>
+              <legend>{t('Tag color')}</legend>
+              <div className="tag-color-options">
+                {epicTagColors.map((color) => (
+                  <label className="tag-color-option" key={color}>
+                    <input type="radio" value={color} {...register('tagColor')} />
+                    <span className="epic-tag tag-color-swatch" data-color={color}>
+                      <span className="tag-color-dot" aria-hidden="true" />
+                      <span>{t.label(epicTagColorLabels[color])}</span>
+                      <Check size={13} className="tag-color-check" aria-hidden="true" />
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p className="field-hint">{t('Used for this Epic on all task cards.')}</p>
+              {errors.tagColor && (
+                <p className="field-error">{t.message(errors.tagColor.message)}</p>
+              )}
+            </fieldset>
           )}
-        </div>
-        {kind === 'epic' && (
-          <fieldset className="field tag-color-field" disabled={isSubmitting}>
-            <legend>Tag color</legend>
-            <div className="tag-color-options">
-              {epicTagColors.map((color) => (
-                <label className="tag-color-option" key={color}>
-                  <input type="radio" value={color} {...register('tagColor')} />
-                  <span className="epic-tag tag-color-swatch" data-color={color}>
-                    <span className="tag-color-dot" aria-hidden="true" />
-                    <span>{epicTagColorLabels[color]}</span>
-                    <Check size={13} className="tag-color-check" aria-hidden="true" />
-                  </span>
-                </label>
-              ))}
-            </div>
-            <p className="field-hint">Used for this Epic on all task cards.</p>
-            {errors.tagColor && <p className="field-error">{errors.tagColor.message}</p>}
-          </fieldset>
-        )}
-        {kind !== 'epic' && (
-          <div className="field">
-            <label htmlFor="entity-parent">{kind === 'story' ? 'Epic' : 'Story'}</label>
-            <select id="entity-parent" className="field-input" {...register('parentId')}>
-              <option value="">Choose {kind === 'story' ? 'an Epic' : 'a Story'}</option>
-              {parents.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-            {!parents.length && <p className="field-error">Create or restore a parent first.</p>}
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="entity-description">
-            Description <span className="muted">(optional)</span>
-          </label>
-          <Textarea id="entity-description" maxLength={10000} {...register('description')} />
-          {errors.description && <p className="field-error">{errors.description.message}</p>}
-        </div>
-        {kind === 'story' && !baseline && (
-          <div className="field">
-            <label htmlFor="entity-status">Status</label>
-            <select id="entity-status" className="field-input" {...register('status')}>
-              {storyStatuses.map((s) => (
-                <option key={s} value={s}>
-                  {statusLabels[s]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {kind === 'task' && baseline && (
-          <div className="field">
-            <label htmlFor="entity-task-status">Status</label>
-            <select id="entity-task-status" className="field-input" {...register('taskStatus')}>
-              {taskStatuses.map((status) => (
-                <option key={status} value={status}>
-                  {statusLabels[status]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {kind === 'task' && (
-          <div className="form-grid">
+          {kind !== 'epic' && (
             <div className="field">
-              <label htmlFor="entity-priority">Priority</label>
-              <select id="entity-priority" className="field-input" {...register('priority')}>
-                {['low', 'medium', 'high'].map((p) => (
-                  <option key={p} value={p}>
-                    {p[0].toUpperCase() + p.slice(1)}
+              <label htmlFor="entity-parent">{kind === 'story' ? t('Epic') : t('Story')}</label>
+              <select
+                id="entity-parent"
+                disabled={!!baseline && repo.planningMode === 'read-only'}
+                className="field-input"
+                {...register('parentId')}
+              >
+                <option value="">
+                  {t(kind === 'story' ? 'Choose an Epic' : 'Choose a Story')}
+                </option>
+                {parents.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+              {!parents.length && (
+                <p className="field-error">{t('Create or restore a parent first.')}</p>
+              )}
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="entity-description">
+              {t('Description')} <span className="muted">{t('(optional)')}</span>
+            </label>
+            <Textarea id="entity-description" maxLength={10000} {...register('description')} />
+            {errors.description && (
+              <p className="field-error">{t.message(errors.description.message)}</p>
+            )}
+          </div>
+          {kind === 'story' && !baseline && (
+            <div className="field">
+              <label htmlFor="entity-status">{t('Status')}</label>
+              <select id="entity-status" className="field-input" {...register('status')}>
+                {storyStatuses.map((s) => (
+                  <option key={s} value={s}>
+                    {t.label(statusLabels[s])}
                   </option>
                 ))}
               </select>
             </div>
+          )}
+          {kind === 'task' && baseline && (
             <div className="field">
-              <label htmlFor="entity-due">
-                Due date <span className="muted">(optional)</span>
-              </label>
-              <Input id="entity-due" type="date" {...register('dueDate')} />
-              {errors.dueDate && <p className="field-error">{errors.dueDate.message}</p>}
+              <label htmlFor="entity-task-status">{t('Status')}</label>
+              <select id="entity-task-status" className="field-input" {...register('taskStatus')}>
+                {taskStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {t.label(statusLabels[status])}
+                  </option>
+                ))}
+              </select>
             </div>
+          )}
+          {kind === 'task' && <AssigneeSelect value={assignee} onChange={setAssignee} />}
+          {kind === 'task' && (
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="entity-priority">{t('Priority')}</label>
+                <select id="entity-priority" className="field-input" {...register('priority')}>
+                  {['low', 'medium', 'high'].map((p) => (
+                    <option key={p} value={p}>
+                      {t.label(p[0].toUpperCase() + p.slice(1))}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="entity-due">
+                  {t('Due date')} <span className="muted">{t('(optional)')}</span>
+                </label>
+                <Input id="entity-due" type="date" {...register('dueDate')} />
+                {errors.dueDate && (
+                  <p className="field-error">{t.message(errors.dueDate.message)}</p>
+                )}
+              </div>
+            </div>
+          )}
+          {kind === 'task' && !task && repo.planningMode !== 'read-only' && (
+            <details className="schedule-details">
+              <summary>{t('Add a schedule (optional)')}</summary>
+              <PlanFields value={schedule} onChange={setSchedule} />
+            </details>
+          )}
+        </fieldset>
+        {task && (
+          <div className="task-schedule-link">
+            <p>
+              <span className="muted">{t('Plan')} · </span>
+              {task.plannedStartDate
+                ? task.plannedStartDate + ' – ' + task.plannedFinishDate
+                : t('Unscheduled')}
+            </p>
+            {onSchedule ? (
+              <button
+                className="text-link"
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  if (confirmDiscard(t)) onSchedule(task);
+                }}
+              >
+                {scheduleAction}
+              </button>
+            ) : (
+              router &&
+              epicId && (
+                <Link
+                  className="text-link"
+                  to={
+                    repo.base +
+                    '/gantt/' +
+                    encodeURIComponent(epicId) +
+                    '?task=' +
+                    encodeURIComponent(task.id) +
+                    '&edit=1'
+                  }
+                >
+                  {scheduleAction}
+                </Link>
+              )
+            )}
           </div>
         )}
-        {kind === 'task' && baseline && <TaskStatusTimes task={baseline as Task} />}
+        {task && <TaskStatusTimes task={task} />}
         {error && <ErrorMessage>{error}</ErrorMessage>}
         <div className="form-actions editor-actions">
-          {baseline && (
+          {baseline && permissions.delete && repo.planningMode !== 'read-only' && (
             <Button
               type="button"
               variant="ghost"
@@ -224,16 +402,22 @@ export function EntityEditor({ target, onClose }: { target: EditorTarget; onClos
               onClick={() => setDeletion({ kind, entity: baseline })}
             >
               <Trash2 aria-hidden="true" />
-              Delete
+              {t('Delete')}
             </Button>
           )}
           <div className="editor-save-actions">
             <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onClose}>
-              Cancel
+              {permissions.edit ? t('Cancel') : t('Close')}
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving…' : baseline ? 'Save changes' : `Create ${name}`}
-            </Button>
+            {permissions.edit && (
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting
+                  ? t('Saving…')
+                  : baseline
+                    ? t('Save changes')
+                    : t('Create {name}', { name })}
+              </Button>
+            )}
           </div>
         </div>
       </form>

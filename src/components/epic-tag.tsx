@@ -1,3 +1,4 @@
+import { useT } from '@/i18n/language';
 import { Tag } from 'lucide-react';
 import type { Epic } from '@/domain/types';
 
@@ -8,6 +9,7 @@ export function EpicTag({
   epic: Pick<Epic, 'title' | 'tagColor'>;
   onEdit?: () => void;
 }) {
+  const t = useT();
   const content = (
     <>
       <Tag size={11} aria-hidden="true" />
@@ -20,8 +22,8 @@ export function EpicTag({
       type="button"
       className="epic-tag"
       data-color={color}
-      aria-label={`Edit Epic tag: ${epic.title}`}
-      title="Edit Epic tag"
+      aria-label={t('Edit Epic tag: {title}', { title: epic.title })}
+      title={t('Edit Epic tag')}
       onPointerDown={(event) => event.stopPropagation()}
       onTouchStart={(event) => event.stopPropagation()}
       onClick={onEdit}
