@@ -693,6 +693,11 @@ export const japanese = {
   'This cannot be undone. Task status timestamps will be deleted. Saved Reviews will be kept.':
     'この操作は取り消せません。タスクのステータス変更日時も削除されます。保存したレビューは残ります。',
   'Checking items to delete…': '削除対象を確認中…',
+  'Still checking {items}. You can keep waiting or retry.':
+    '{items}を確認中です。このまま待つか、再試行してください。',
+  'child Stories': '配下のストーリー',
+  'associated Tasks': '関連するタスク',
+  dependencies: '依存関係',
   'Items to permanently delete': '完全に削除する項目',
   'This will permanently delete:': '以下の項目を完全に削除します。',
   'Links to remove': '解除するリンク',

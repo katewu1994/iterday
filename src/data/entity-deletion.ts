@@ -53,12 +53,29 @@ export function deletionCounts(plan: DeletionPlan) {
   );
 }
 
+export type DeletionRead =
+  'Epic' | 'Story' | 'Task' | 'child Stories' | 'associated Tasks' | 'dependencies';
+const readNames = { epic: 'Epic', story: 'Story', task: 'Task' } as const;
+
 export async function prepareDeletion(
   repo: Repository,
   target: DeletionTarget,
+  onPending?: (reads: DeletionRead[]) => void,
 ): Promise<DeletionPlan> {
   requireOnline();
   repo.assertCurrent();
+  const pending = new Set<DeletionRead>();
+  async function track<T>(read: DeletionRead, request: Promise<T>) {
+    pending.add(read);
+    onPending?.([...pending]);
+    try {
+      return await request;
+    } finally {
+      pending.delete(read);
+      onPending?.([...pending]);
+    }
+  }
+  const entry = (kind: EntityKind, id: string) => track(readNames[kind], readEntry(repo, kind, id));
   const storyId = target.kind === 'task' ? (target.entity as Task).storyId : undefined;
   const hint = storyId
     ? activeCatalog(repo)?.get(storyId)
@@ -66,9 +83,9 @@ export async function prepareDeletion(
       ? (target.entity as Story).epicId
       : undefined;
   const [root, story, parent] = await Promise.all([
-    readEntry(repo, target.kind, target.entity.id),
-    storyId ? readEntry(repo, 'story', storyId) : undefined,
-    hint ? readEntry(repo, 'epic', hint) : undefined,
+    entry(target.kind, target.entity.id),
+    storyId ? entry('story', storyId) : undefined,
+    hint ? entry('epic', hint) : undefined,
   ]);
   assertBaseline(root.entity, target.entity);
   const ancestors: Entry[] = [];
@@ -76,18 +93,21 @@ export async function prepareDeletion(
   const from = story ?? root;
   if (from.kind === 'story') {
     const epicId = (from.entity as Story).epicId;
-    ancestors.push(parent?.entity.id === epicId ? parent : await readEntry(repo, 'epic', epicId));
+    ancestors.push(parent?.entity.id === epicId ? parent : await entry('epic', epicId));
   }
   // Read the root before discovering children. Creating or moving descendants
   // updates their ancestors in the same transaction, invalidating an old scope.
   const entries: Entry[] = [root];
   let storyIds: string[] = [];
   if (root.kind === 'epic') {
-    const stories = await readQuery(
-      query(
-        repo.collection('stories'),
-        where('epicId', '==', root.entity.id),
-        limit(MAX_DELETE_STORIES + 1),
+    const stories = await track(
+      'child Stories',
+      readQuery(
+        query(
+          repo.collection('stories'),
+          where('epicId', '==', root.entity.id),
+          limit(MAX_DELETE_STORIES + 1),
+        ),
       ),
     );
     entries.push(
@@ -102,15 +122,18 @@ export async function prepareDeletion(
     storyIds = [root.entity.id];
   }
   if (storyIds.length) {
-    const tasks = await readQuery(
-      query(
-        repo.collection('tasks'),
-        where(
-          'storyId',
-          root.kind === 'story' ? '==' : 'in',
-          root.kind === 'story' ? storyIds[0] : storyIds,
+    const tasks = await track(
+      'associated Tasks',
+      readQuery(
+        query(
+          repo.collection('tasks'),
+          where(
+            'storyId',
+            root.kind === 'story' ? '==' : 'in',
+            root.kind === 'story' ? storyIds[0] : storyIds,
+          ),
+          limit(MAX_DELETE_ENTITIES + 1),
         ),
-        limit(MAX_DELETE_ENTITIES + 1),
       ),
     );
     entries.push(
@@ -126,12 +149,14 @@ export async function prepareDeletion(
   const tasks = new Set(
     entries.filter((entry) => entry.kind === 'task').map((entry) => entry.entity.id),
   );
-  const dependencies =
+  const dependencies = await track(
+    'dependencies',
     root.kind === 'epic'
-      ? records<Dependency>(
-          await readQuery(query(graphDependencies(repo, epic.id), limit(401 - entries.length))),
+      ? readQuery(query(graphDependencies(repo, epic.id), limit(401 - entries.length))).then(
+          (links) => records<Dependency>(links),
         )
-      : await incidentLinks(repo, epic.id, tasks);
+      : incidentLinks(repo, epic.id, tasks),
+  );
   if (entries.length + dependencies.length > 400)
     throw new Error('Too many dependencies for a single deletion. Remove some links first.');
   return { scope: repo.key, target: root, entries, ancestors, dependencies };

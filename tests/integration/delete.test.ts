@@ -24,6 +24,20 @@ const exists = async (name: string, id: string) =>
   (await getDocFromServer(c.repo.ref(name, id))).exists();
 
 describe('permanent deletion transactions', () => {
+  it('rejects a stale Task parent during preflight after the Task moves to another Story', async () => {
+    const { task } = await hierarchy(c.repo);
+    const destination = await hierarchy(c.repo);
+    await saveTask(c.repo, task, { ...task, storyId: destination.story.id }, 'todo', []);
+    await expect(prepareDeletion(c.repo, { kind: 'task', entity: task })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    const moved = await read<Task>(c.db, 'tasks', task.id);
+    const plan = await prepareDeletion(c.repo, { kind: 'task', entity: moved });
+    expect(plan.ancestors.map(({ entity }) => entity.id)).toEqual([
+      destination.story.id,
+      destination.epic.id,
+    ]);
+  });
   it('deletes an active Done Task, preserves its parents, saved Reviews, and deduplicates retries', async () => {
     const { epic, story, task } = await hierarchy(c.repo);
     await moveTask(c.repo, task, 'done', []);
