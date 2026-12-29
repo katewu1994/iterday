@@ -20,7 +20,7 @@ function rollout(env: Record<string, string | undefined>): {
 }
 export const DEMO_PROJECT_ID = 'demo-iterday';
 export const DEMO_OWNER_UID = 'demo-owner';
-export const DEMO_TEST_UID = 'interday';
+export const DEMO_TEST_UID = 'iterday';
 export const EMULATORS = { auth: 9099, firestore: 8080 };
 export function isLoopbackHost(hostname: string | undefined) {
   const host = hostname?.toLowerCase().replace(/\.$/, '');

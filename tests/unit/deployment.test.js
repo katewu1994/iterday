@@ -39,7 +39,7 @@ describe('deployment preparation fails closed', () => {
     expect(enabled.rules).toContain("accessMode() { return 'owner'");
     for (const uid of [
       env.VITE_OWNER_UID,
-      'interday',
+      'iterday',
       'demo-alex',
       'a/b',
       'a'.repeat(129),
@@ -51,8 +51,8 @@ describe('deployment preparation fails closed', () => {
     }
     const local = emulatorRules(canonical);
     expect(local).toContain("sign_in_provider == 'password'");
-    expect(local).toContain("function testUid() { return 'interday'; }");
-    expect(local).toContain("== 'interday@login.iterday.test'");
+    expect(local).toContain("function testUid() { return 'iterday'; }");
+    expect(local).toContain("== 'iterday@login.iterday.test'");
     expect(local.split('function isOwner()')).toHaveLength(2);
     expect(() => emulatorRules(production.rules)).toThrow('marker');
     expect(() => emulatorRules(canonical + canonical)).toThrow('marker');

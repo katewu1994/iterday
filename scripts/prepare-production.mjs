@@ -29,7 +29,7 @@ export function productionPlan(env, rules, base) {
   if (
     testUid &&
     (testUid === owner ||
-      testUid === 'interday' ||
+      testUid === 'iterday' ||
       testUid.startsWith('demo-') ||
       !/^[A-Za-z0-9:_-]{1,128}$/.test(testUid))
   )

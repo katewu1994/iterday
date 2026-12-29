@@ -109,12 +109,12 @@ afterAll(async () => {
 describe('owner boundary', () => {
   it('requires the exact password UID, address and provider, excluding the owner', async () => {
     for (const [uid, email, provider] of [
-      ['demo-owner', 'interday@login.iterday.test', 'password'],
-      ['other', 'interday@login.iterday.test', 'password'],
-      ['interday', 'unrelated@login.iterday.test', 'password'],
-      ['interday', 'interday@login.iterday.test', 'google.com'],
-      ['interday', 'interday@login.iterday.test', 'anonymous'],
-      ['interday', 'interday@login.iterday.test', 'custom'],
+      ['demo-owner', 'iterday@login.iterday.test', 'password'],
+      ['other', 'iterday@login.iterday.test', 'password'],
+      ['iterday', 'unrelated@login.iterday.test', 'password'],
+      ['iterday', 'iterday@login.iterday.test', 'google.com'],
+      ['iterday', 'iterday@login.iterday.test', 'anonymous'],
+      ['iterday', 'iterday@login.iterday.test', 'custom'],
       ['demo-owner', 'owner@login.iterday.test', 'password'],
       ['demo-fixture', 'fixture@login.iterday.test', 'password'],
       ['tester', 'tester@example.test', 'password'],

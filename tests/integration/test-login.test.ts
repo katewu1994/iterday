@@ -169,7 +169,7 @@ it('scopes the pre-provisioned login to its Personal data and member teams until
     expect((await getDocFromServer(teamNameRef(db, uid))).data()).toEqual({
       username: 'Test name',
     });
-    const withoutTest = original.replace("testUid() { return 'interday'", "testUid() { return ''");
+    const withoutTest = original.replace("testUid() { return 'iterday'", "testUid() { return ''");
     await rules(withoutTest);
     await denied(changeTeam(other, await current(other), { type: 'add', uid }));
     await denied(memberships());
@@ -192,7 +192,7 @@ it('scopes the pre-provisioned login to its Personal data and member teams until
       username: credentials.account,
     });
     expect((await getDocFromServer(repo.ref('epics', personal))).exists()).toBe(true);
-    await rules(ownerMode.replace("testUid() { return 'interday'", "testUid() { return ''"));
+    await rules(ownerMode.replace("testUid() { return 'iterday'", "testUid() { return ''"));
     await denied(getDocFromServer(repo.ref('epics', personal)));
     await denied(getDocFromServer(profileRef(db, uid)));
     expect((await getDocFromServer(profileRef(owner.db, owner.repo.uid))).exists()).toBe(false);

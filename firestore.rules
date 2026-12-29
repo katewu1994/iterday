@@ -33,7 +33,7 @@ service cloud.firestore {
     function testCredentials() {
       return testUid() != '' && testUid() != ownerUid()
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.get('email','') == 'interday@login.iterday.test';
+        && request.auth.token.get('email','') == 'iterday@login.iterday.test';
     }
     function isOwner() { return isAuthenticated() && request.auth.uid == ownerUid(); }
     function uidUnchanged(d) { return d.uid == resource.data.uid; }

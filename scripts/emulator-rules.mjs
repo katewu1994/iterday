@@ -9,6 +9,6 @@ export function emulatorRules(rules) {
   }
   return rules
     .replace(owner, "function ownerUid() { return 'demo-owner'; } // Local emulator identity only")
-    .replace(tester, "function testUid() { return 'interday'; }")
+    .replace(tester, "function testUid() { return 'iterday'; }")
     .replace(access, "function accessMode() { return 'teams'; }");
 }

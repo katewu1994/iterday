@@ -30,7 +30,7 @@ describe('environment isolation', () => {
     for (const provider of ['google.com', 'anonymous', 'custom', null]) {
       expect(allowedSession(test, 'dedicated', provider, TEST_EMAIL)).toBe(false);
     }
-    for (const uid of [test.ownerUid, 'demo-owner', 'interday', 'a/b', 'a'.repeat(129)]) {
+    for (const uid of [test.ownerUid, 'demo-owner', 'iterday', 'a/b', 'a'.repeat(129)]) {
       expect(() => runtimeConfig({ ...setup, VITE_TEST_ACCOUNT_UID: uid }, 'production')).toThrow(
         'VITE_TEST_ACCOUNT_UID',
       );
@@ -38,7 +38,7 @@ describe('environment isolation', () => {
     expect(() => runtimeConfig({ ...setup, VITE_OWNER_UID: '' }, 'production')).toThrow(
       'VITE_TEST_ACCOUNT_UID',
     );
-    expect(runtimeConfig(setup, 'production', 'localhost').testUid).toBe('interday');
+    expect(runtimeConfig(setup, 'production', 'localhost').testUid).toBe('iterday');
   });
   it('uses only the demo project in explicit emulator mode', () => {
     const c = runtimeConfig({ VITE_FIREBASE_PROJECT_ID: 'real-project' }, 'emulator');

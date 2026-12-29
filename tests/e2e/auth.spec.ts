@@ -167,7 +167,7 @@ test('localhost keeps both Firebase services local and reports disconnected emul
   await expect(page.getByRole('alert')).toContainText('Local emulators are unavailable');
   await expect(signIn).toBeVisible();
   await page.getByRole('button', { name: 'Sign in with a password' }).click();
-  await page.getByLabel('Test account', { exact: true }).fill('interday');
+  await page.getByLabel('Test account', { exact: true }).fill('iterday');
   await page.getByLabel('Password', { exact: true }).fill(crypto.randomUUID());
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Local emulators are unavailable');

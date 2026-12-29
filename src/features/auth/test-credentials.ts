@@ -4,7 +4,7 @@ import { emulatorPassword } from './emulator-password';
 
 type Config = ReturnType<typeof runtimeConfig>;
 export type TestLogin = { account: string; password: string };
-export const TEST_ACCOUNT = 'interday';
+export const TEST_ACCOUNT = 'iterday';
 export const TEST_EMAIL = TEST_ACCOUNT + '@login.iterday.test';
 export const invalidLogin = 'Incorrect test account or password.';
 
